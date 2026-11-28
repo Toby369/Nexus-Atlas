@@ -1,7 +1,8 @@
 import type { CycleIndicators } from "@/lib/cycleIndicatorsContext";
 import PanelInfo from "@/components/PanelInfo";
+import PowerLawSection from "@/components/PowerLawSection";
 
-// Pi-Cycle-Top + Log-Preiskanal. Server-Component-Render -- die Berechnung
+// Pi-Cycle-Top + Log-Preiskanal + Power Law. Server-Component-Render -- die Berechnung
 // passiert serverseitig in lib/cycleIndicatorsContext.ts.
 
 const PI_CYCLE_INFO = [
@@ -73,6 +74,10 @@ export default function CycleIndicatorsCard({ data }: { data: CycleIndicators })
             </div>
           </div>
         )}
+      </div>
+
+      <div className="pt-3 border-t border-border">
+        <PowerLawSection fallback={data.lastDailyClose} />
       </div>
     </div>
   );
