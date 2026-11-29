@@ -1,5 +1,5 @@
 // Datenbeschaffung fuer die Zyklus-Indikatoren-Kachel (Pi-Cycle-Top +
-// Log-Preiskanal). Reine Lesefunktion,
+// Log-Preiskanal + Power-Law-Ersatzpreis). Reine Lesefunktion,
 // keine AI, kein Schreiben -- nutzt die bereits vorhandene candles-Tabelle
 // (1d, Binance, gesamte Historie seit dem Backfill).
 //
@@ -20,6 +20,8 @@ export interface CycleIndicators {
   piCycleTop: PiCycleTopResult | null;
   logPriceChannel: LogPriceChannelResult | null;
   daysOfHistory: number;
+  /** Letzter Tagesschluss als Ersatz, falls im Browser kein Live-Preis da ist (Power Law). */
+  lastDailyClose: { price: number; asOf: string } | null;
 }
 
 export async function buildCycleIndicators(): Promise<CycleIndicators> {
@@ -42,15 +44,20 @@ export async function buildCycleIndicators(): Promise<CycleIndicators> {
 
   if (error || data.length === 0) {
     console.error("Fehler beim Laden der Kerzen-Historie fuer Zyklus-Indikatoren:", error);
-    return { piCycleTop: null, logPriceChannel: null, daysOfHistory: 0 };
+    return { piCycleTop: null, logPriceChannel: null, daysOfHistory: 0, lastDailyClose: null };
   }
 
   const closes = data.map((r) => Number(r.close));
   const points = data.map((r) => ({ t: r.open_time as string, price: Number(r.close) }));
 
+  const last = data[data.length - 1];
+  const lastPrice = Number(last.close);
+
   return {
     piCycleTop: computePiCycleTop(closes),
     logPriceChannel: computeLogPriceChannel(points),
     daysOfHistory: data.length,
+    lastDailyClose:
+      Number.isFinite(lastPrice) && lastPrice > 0 ? { price: lastPrice, asOf: last.open_time as string } : null,
   };
 }
