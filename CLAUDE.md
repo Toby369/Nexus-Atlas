@@ -4,6 +4,10 @@
 
 Antworte Toby immer auf Deutsch — auch die ganze Konversation über, nicht nur einzelne Nachrichten.
 
+# Chartanalyse für Toby
+
+Bei Chart-, Preis- und Marktfragen zuerst `docs/CHART-ANALYSE-LEITFADEN.md` lesen (Tobys Regeln, Datenabfragen, Auswertungsraster). Daten nur lesen, nichts schreiben; Antwort auf Deutsch mit Tabelle und dem Hinweis „keine Anlageberatung“.
+
 # Supabase: neue Tabellen brauchen GRANTs
 
 Seit dem 30.10.2026 vergibt Supabase für neue Tabellen im Schema `public` keine Data-API-Rechte mehr automatisch (Mail von Supabase vom 20.10.2026). Bestehende Tabellen sind nicht betroffen. Wer eine Tabelle neu anlegt oder neu erstellt (auch nach einem `drop`), schreibt die Rechte in dieselbe Migration, sonst meldet die App „permission denied“:
