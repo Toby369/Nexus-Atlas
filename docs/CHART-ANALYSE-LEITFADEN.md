@@ -76,6 +76,14 @@ Immer auch den Wert von vor 24 h (OI, Preis, Long/Short) holen, wenn es um Verä
 - Höchstens etwa **5–7 Marken** pro Chart, nur Level, die eine Entscheidung ändern (Trigger, Ungültig-Marke, Ziel). Marken je Zeitrahmen zeigen (15m-Marken nicht im 1h/4h).
 - **Dynamische Linien (VWAP, EMA) nicht als feste Zone zeichnen.** Die Zone bleibt stehen, die VWAP wandert. Die Linie selbst benutzen.
 
+**Trendlinien**
+- Zwei Arten: **Close-/Body-Linie** (Schlusskurse bzw. Body-Ränder) ist die **Entscheidungslinie**, **Wick-Linie** (Extreme) ist der **äussere Rand** und zeigt Liquidität (Sweeps). Beide zusammen ergeben einen Kanal mit Toleranz.
+- Je Zeitrahmen: **1d** Close-Linie als Hauptlinie plus Wick-Linie als Rand. **4h** Close-Linie als Hauptlinie, Wick-Linie nur bei mindestens 2–3 Berührungen. **1h** nur Close-Linie (nur für Timing), keine Wick-Linie, zu viel Rauschen.
+- **Bruch zählt im Zeitrahmen der Linie:** Eine 4h-Linie bricht per 4h-Close, nicht per 1h-Close. Ein Docht über die Wick-Linie ist ein Sweep, Bruch erst per Close, dann nach Möglichkeit mit Retest.
+- Zeichnen: mindestens 2 Berührungen, ab 3 bestätigt. Linien nicht zurechtbiegen, damit sie alles treffen. Über Monate die **Log**-Skala nutzen, sonst stimmt die Steigung nicht. Welche Linie der Preis häufiger respektiert hat, behalten (Prüfung im Chart, keine feste Regel).
+- Optik: Close durchgezogen, Wick gestrichelt. Pro Zeitrahmen eine Farbe und Dicke (1d dick, 4h mittel, 1h dünn). Eine 1h-Linie ausblenden, wenn eine 4h-Linie dasselbe sagt.
+- Beschriftung nach dem Schema **„[ZR] [Typ] [Richtung] ([Rolle]): Bedingung“**, z. B. `4h Close ↘ (Widerstand): 4h-Close darüber = Bruch`, `4h Wick ↗ (Rand): Docht darunter = Sweep, Bruch erst per Close`, `1d Close ↗ (Support): Tages-Close darunter = Bruch`.
+
 **Level-Qualität**
 - Entscheidend sind **Ursprung** (echtes Swing-Tief/-Hoch), **Konfluenz** (Fib, VWAP, EMA) und **exakte Reaktionen**, nicht die Zahl der Durchbrüche.
 - Zustände: unberührt oder gehalten (hoch) → durchlaufen ohne Reaktion (**geschwächt, nicht tot**) → zurückerobert (Kandidat, aktiv erst nach neuer Reaktion) → nach neuer Reaktion wieder aktiv.
