@@ -50,8 +50,10 @@ Ergebnis: Weg A ist möglich, siehe unten, Abschnitt «Ergebnis Schritt 0».
 - Kontext-Ampel nach Schritt 3 der Anleitung: VWAP-Seite, übergeordneter
   Trend, Geldfluss, Futures-getrieben.
 - Ergebnis in `radar_signals` mitspeichern.
-- Für andere Coins als BTC fehlen Kerzen und Geldfluss pro Symbol. Erst
-  klären, welche Coins Toby handelt.
+- **Umfang: nur BTCUSDT** (Toby handelt aktuell nur BTC, 01.12.2026). Nexus
+  hat dafür Kerzen, Positionierung, Spot-/Perp-Flow und Marktzustand schon.
+  Signale anderer Symbole werden gespeichert, aber nicht ausgewertet und
+  lösen keine Push aus. Weitere Coins sind später ein eigener Schritt.
 
 ## Phase 3 — Push nur bei Treffer
 
@@ -78,7 +80,9 @@ Ergebnis: Weg A ist möglich, siehe unten, Abschnitt «Ergebnis Schritt 0».
 
 - Weg C kippt das Ganze.
 - Toleranz zu eng oder zu weit: wirkungslose oder zu seltene Pushes.
-- Mehrere Coins brauchen Kontextdaten, die Nexus heute nur für BTC hat.
+- Entfällt bei BTC-only: Kontextdaten für andere Coins (hat Nexus nur für BTC).
+  Der Momentum-Alarm in AutarkTrade sollte auf BTCUSDT begrenzt werden, damit
+  keine unnötigen Webhook-Aufrufe entstehen.
 
 ## Ergebnis Schritt 0
 
