@@ -32,7 +32,7 @@ Offen, bestimmt alles Weitere. Drei Wege:
   Nexus nachrechnen wird nicht empfohlen (doppelte Logik, abweichende
   Signale, mehr Abfragen und Speicher).
 
-Prüfliste und Ergebnis: siehe unten, Abschnitt «Ergebnis Schritt 0».
+Ergebnis: Weg A ist möglich, siehe unten, Abschnitt «Ergebnis Schritt 0».
 
 ## Phase 1 — Signale empfangen und speichern
 
@@ -82,5 +82,48 @@ Prüfliste und Ergebnis: siehe unten, Abschnitt «Ergebnis Schritt 0».
 
 ## Ergebnis Schritt 0
 
-_Noch offen._ Hier eintragen: Weg (A/B/C), Beleg (Einstellungsseite, Code-Stelle
-oder Antwort von Mouses007), Datum.
+**Weg A ist möglich (01.12.2026), ohne Änderung an AutarkTrade.** Beleg:
+Quellcode AutarkTrade 4.4.5 (`github.com/Mouses007/autarktrade`, öffentlich).
+
+- AutarkTrade hat einen eigenen Chart-Alarm **«Momentum»** (Art `momentum`,
+  `server/chart-alarm-momentum.js`, eingebunden in `server/chart-alarme.js`).
+  Er meldet die Signalpunkte des Radars (`momentum-radar.js`): «nur grosse»
+  oder «grosse und kleine», optional nur Long oder Short, optional nur mit
+  Divergenz. Pro Symbol oder pro Watchlist, in mehreren Zeiteinheiten
+  (5m, 15m, 1h, 4h, 1d, 1w).
+- Regeln des Alarms: nur geschlossene Kerzen, nur die jüngste Kerze, eine
+  Kerze meldet nur einmal, nicht später als 10 Min. nach Kerzenschluss.
+  Der Takt läuft alle 15 s, fragt aber nur ab, wenn eine Kerze geschlossen hat.
+- Der Alarm läuft über dieselbe Zustellung wie alle Chart-Alarme, also auch
+  über den Webhook-Kanal. Gesendet wird (`stelleMeldungZu`):
+  `{quelle: "chart", regel: "chartAlarm", schwere: "warnung", meldung, ts,
+  daten: {alarmId, art: "momentum", symbol, treffer: [{symbol, markt, tf,
+  seite, stark, divergenz, w, preis}]}}`.
+  `symbol` ist nur bei genau einem Treffer gesetzt, sonst leer. Die
+  Auswertung muss deshalb **`daten.treffer`** lesen, nicht `daten.symbol`
+  (das ist, was `webhook-autark` heute für `symbol` und `preis` nutzt;
+  `preis` und `niveau` fehlen bei Momentum auf oberster Ebene).
+- Bei gebündelten Treffern steht im Feld `symbol` des Webhook-Rumpfs
+  «Momentum» (Platzhalter von AutarkTrade).
+- Der Webhook-Kanal braucht eine Mindest-Schwere von höchstens `warnung`,
+  sonst kommt der Alarm nicht durch.
+
+**Konsequenzen für die Phasen:**
+- Phase 1 braucht keine Änderung in AutarkTrade und kein Auslesen der
+  Datenbank. `webhook-autark` muss `art: "momentum"` erkennen und aus
+  `daten.treffer` je Treffer eine Zeile in `radar_signals` schreiben.
+- Schon heute landet ein Momentum-Alarm als Roheintrag in `autark_alarms`
+  und im Tagesplan, sobald Toby in AutarkTrade einen anlegt. Das ist der
+  schnelle Test, ob die Verbindung steht.
+- Was der Alarm **nicht** mitliefert: Kontext (VWAP-Seite, Trend, Geldfluss,
+  Kopfzeilen-Urteil) und Level. Das ergänzt Nexus in Phase 2. Der Radar wird
+  nicht nachgerechnet.
+- Die Alarmbedingung entscheidet in AutarkTrade, welche Punkte überhaupt
+  ankommen (z. B. nur grosse). Die Grenzlinie ±50 gilt wie im Chart
+  (`momentumGrenze`).
+
+**Test für Toby (5 Min.):** In AutarkTrade einen Chart-Alarm der Art
+«Momentum» auf eine Watchlist oder ein Symbol legen (z. B. 5m, «grosse und
+kleine», Push an), Webhook-Kanal mit Schwere «warnung» einschalten, warten
+bis ein Punkt kommt. Danach prüfen, ob der Eintrag unter «Alarme aus
+AutarkTrade» im Tagesplan erscheint.
