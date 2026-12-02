@@ -72,6 +72,7 @@ export const SERVICE_ROLE_BEARER_PATHS: ReadonlySet<string> = new Set([
   "/api/divergence-radar/snapshot",
   "/api/economic-result/generate",
   "/api/setup/push",
+  "/api/setup/radar",
 ]);
 
 export function isAuthorizedServiceRoleRequest(
