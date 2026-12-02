@@ -43,26 +43,84 @@ Ergebnis: Weg A ist möglich, siehe unten, Abschnitt «Ergebnis Schritt 0».
 - Weg A: `webhook-autark` verzweigt auf die Radar-Regel. Weg B: Erweiterung
   des Syncs. Tests im Muster der `lib/*.test.ts`.
 
-## Phase 2 — Mit Levels abgleichen
+## Phase 2 und 3 — Abgleich mit Levels und Push (Plan, 02.12.2026)
 
-- Beim Eingang prüfen: liegt der Kurs in einer Zone, am VWAP/AVWAP oder am
-  4h-BOS-Niveau? Toleranz in Prozent oder ATR, später nachjustierbar.
-- Kontext-Ampel nach Schritt 3 der Anleitung: VWAP-Seite, übergeordneter
-  Trend, Geldfluss, Futures-getrieben.
-- Ergebnis in `radar_signals` mitspeichern.
-- **Umfang: nur BTCUSDT** (Toby handelt aktuell nur BTC, 01.12.2026). Nexus
-  hat dafür Kerzen, Positionierung, Spot-/Perp-Flow und Marktzustand schon.
-  Signale anderer Symbole werden gespeichert, aber nicht ausgewertet und
-  lösen keine Push aus. Weitere Coins sind später ein eigener Schritt.
+Phase 1 ist live (01.12.2026, Tabelle `radar_signals`, erster echter Punkt
+BTCUSDT 1h um 03:00 UTC). Phase 2 und 3 bauen auf dem bestehenden
+**Setup-Rechner** auf (`lib/setupEngine.ts`, `app/api/setup/push/route.ts`)
+und erfinden keine zweite Level-Logik.
 
-## Phase 3 — Push nur bei Treffer
+### Entscheidungen (Toby, 02.12.2026)
 
-- Push nur bei Signal **und** Level-Treffer, z. B. «Radar Long AVAX 1h
-  (gross) an Zone 24,10–24,40. Kontext: VWAP dagegen, Geldfluss −28».
-- Dedupe pro Signal und Level. Orange Raute und ABWARTEN lösen nie aus.
-- Später optional eine zweite Meldung für den Ausstieg (Gegenpunkt,
-  Divergenz, Geldfluss dreht).
-- Ereignisbasiert am Webhook, nicht im Takt: kaum zusätzliche REST-Anfragen.
+- **Zeitebenen:** Push nur für **1h und 4h**. 5m, 15m und 1d werden gespeichert
+  und abgeglichen, lösen aber keine Push aus.
+- **Level-Treffer:** Kurs im Cluster oder höchstens **0,3 %** daneben (gleiche
+  Regel wie `AT_CLUSTER_PCT` im Setup-Rechner). Levels sind Tobys Zeichnungen
+  aus AutarkTrade (Zonen, Linien, AVWAP), Wochen- und Monats-VWAP und
+  EMA 50/200. Die Seite muss zum Cluster passen (Long an Unterstützung,
+  Short an Widerstand, Rolle nach Herkunft des Kurses wie im Rechner).
+- **Kontext:** **Immer pushen** bei Signal am Level. Der Text nennt Belege
+  x/10, Gegenwind und Vetos des Setup-Rechners. Toby entscheidet, auch
+  Treffer gegen den Kontext kommen an (er sieht, dass sie dagegen laufen).
+- **Ruhezeit** 23:00–06:00 Schweizer Zeit wie beim Setup-Push: kein Push,
+  der Treffer wird gespeichert und im Tagesplan sichtbar.
+
+### Bauweise
+
+1. **Migration:** `radar_signals` bekommt `checked_at`, `level_hit` (jsonb:
+   Cluster-Bereich, Namen der Levels, Abstand in %, Belege, Gegenwind, Vetos),
+   `pushed` (boolean). Wachstum unverändert klein.
+2. **Neue Route `POST /api/setup/radar`** (Bearer `CRON_SECRET`, in
+   `SERVICE_ROLE_BEARER_PATHS` eintragen). Die Dateneingabe des Setup-Push
+   (`get_setup_inputs`, Poll-Bundle) wird in eine gemeinsame Funktion
+   herausgezogen, damit beide Routen dasselbe rechnen.
+   - Holt unverarbeitete BTCUSDT-Signale (`checked_at is null`).
+   - Rechnet `evaluateSetup` mit `price` = Preis des Signals (Schlusskurs
+     der Signalkerze) statt des letzten 15m-Schlusses.
+   - Sucht die Idee der Signalseite, die `atCluster` ist. Trifft sie, wird
+     `level_hit` gesetzt und (nur 1h/4h, nicht in der Ruhezeit) EINE Push
+     über `sendReportPush` gesendet, Art `radar`.
+   - Sperre: dieselbe Seite am selben Cluster höchstens alle 6 Stunden
+     (Regel von `alreadyPushed`).
+   - Setzt `checked_at` immer, auch ohne Treffer. Ein Signal wird nie zweimal geprüft.
+3. **Auslöser ohne Takt:** Ein Datenbank-Trigger auf `radar_signals` (INSERT)
+   ruft die Route per `net.http_post` auf (CRON_SECRET aus dem Vault, wie
+   `setup-push-every-15-min`). Nur bei einem Signal, also wenige Aufrufe pro Tag.
+   Kein neuer 5-Minuten-Takt, damit das Log-Kontingent unberührt bleibt.
+   Fällt ein Aufruf aus, bleibt `checked_at` leer; der bestehende
+   15-Minuten-Setup-Push ruft zusätzlich die Nachprüfung unverarbeiteter
+   Signale der letzten 2 Stunden auf.
+4. **Push-Text:** «Radar Long 1h (gross) · Zone 58'960–59'531». Danach Preis,
+   Cluster mit Namen der Levels, Belege x/10, Gegenwind und Vetos. Die
+   Ausstiegsregel (`EXIT_RULE_TEXT`) wird wie beim Setup-Push angehängt.
+5. **Anzeige:** Die Radar-Signale der letzten Tage im Tagesplan (zusammen mit
+   den AutarkTrade-Alarmen), mit Markierung «am Level» oder «kein Level».
+
+### Nicht in Phase 2
+
+- Die Bewertung im Setup-Rechner (Momentum-Beleg aus RSI) bleibt unverändert.
+  Der Radar ist ein eigener Auslöser, kein Beleg. Ob er als Beleg zählen soll,
+  entscheidet die Auswertung in Phase 4, nicht die Meinung.
+- 4h-BOS-Niveau der Anleitung als Level: kein Teil des Setup-Rechners.
+  Möglich später über `lib/swingDetection.ts`, nach den ersten Wochen.
+- Andere Coins als BTC.
+
+### Tests
+
+- Reine Funktion für den Abgleich (Signal + Ideen → Treffer/kein Treffer),
+  Vitest im Muster von `setupPush.test.ts`. Fälle: Long an Unterstützung,
+  Short am Widerstand, Signal ohne Level, Gegenrichtung, Sperre 6 h,
+  Ruhezeit, 5m-Signal speichert ohne Push.
+- Live-Test mit dem nächsten echten 1h-Punkt, danach Vergleich der Zeile
+  in `radar_signals` mit der Push.
+
+### Aufwand und Budget
+
+- Datenbank: 3 Spalten, weiterhin unter 1 MB pro Monat.
+- Log-Kontingent: je Signal 3 Anfragen (Eingaben, Poll-Bundle, Prüfung) plus
+  Push, bei etwa 5 Signalen pro Tag unter 100 Einträge pro Monat zusätzlich.
+- Aufwand: eine Session für Migration, Route und Abgleichsfunktion, eine
+  kurze für den Tagesplan.
 
 ## Phase 4 (optional) — Erfolgsmessung
 
