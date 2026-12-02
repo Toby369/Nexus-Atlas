@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { radarSignalsFromAlarm } from "../_shared/radarSignalCore.ts";
 
 // Alarme aus AutarkTrade (Toby 28.10.2026, docs/research/AUTARK-NEXUS-PLAN_2026-10-28.md).
 // AutarkTrade schickt jeden ausgeloesten Alarm ueber seinen Webhook-Kanal
@@ -69,6 +70,18 @@ Deno.serve(async (req: Request) => {
     payload: body,
   });
   if (error) return json({ success: false, error: error.message }, 500);
+
+  // Momentum-Radar-Signale (Alarm-Art "momentum", daten.treffer) zusaetzlich je Treffer
+  // in radar_signals (docs/research/RADAR-NEXUS-PLAN_2026-12-01.md). Ein Fehler hier
+  // bricht den Webhook nicht ab: der Alarm ist gespeichert, ein 5xx liesse AutarkTrade
+  // wiederholen und erzeugte ein Duplikat in autark_alarms.
+  const radarRows = radarSignalsFromAlarm(body);
+  if (radarRows.length > 0) {
+    const { error: radarError } = await supabase
+      .from("radar_signals")
+      .upsert(radarRows, { onConflict: "alarm_id,symbol,markt,tf,sent_at", ignoreDuplicates: true });
+    if (radarError) console.error("radar_signals:", radarError.message);
+  }
 
   // Alte Eintraege beim Schreiben mit aufraeumen (wenige Zeilen pro Tag).
   await supabase
