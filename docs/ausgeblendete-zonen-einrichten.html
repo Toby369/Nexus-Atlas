@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ausgeblendete Zonen einrichten</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d232b; --muted: #5d6773;
+    --line: #dde2e8; --code-bg: #10161d; --code-text: #e6edf3;
+    --accent: #0f8b8d; --accent-text: #ffffff; --ok: #1f7a3d; --warn: #a15c00; --bad: #b42318;
+    --ok-bg: #e8f5ec; --warn-bg: #fff4e0; --bad-bg: #fdecea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --card: #161b22; --text: #e6edf3; --muted: #9aa5b1;
+      --line: #2a313a; --code-bg: #05080c; --code-text: #e6edf3;
+      --accent: #2bb3b5; --accent-text: #05080c; --ok: #4cc27a; --warn: #f0a340; --bad: #ff7b72;
+      --ok-bg: #12261a; --warn-bg: #2a1f0e; --bad-bg: #2d1414;
+    }
+  }
+  :root[data-theme=light] {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d232b; --muted: #5d6773;
+    --line: #dde2e8; --code-bg: #10161d; --code-text: #e6edf3;
+    --accent: #0f8b8d; --accent-text: #ffffff; --ok: #1f7a3d; --warn: #a15c00; --bad: #b42318;
+    --ok-bg: #e8f5ec; --warn-bg: #fff4e0; --bad-bg: #fdecea;
+  }
+  :root[data-theme=dark] {
+    --bg: #0d1117; --card: #161b22; --text: #e6edf3; --muted: #9aa5b1;
+    --line: #2a313a; --code-bg: #05080c; --code-text: #e6edf3;
+    --accent: #2bb3b5; --accent-text: #05080c; --ok: #4cc27a; --warn: #f0a340; --bad: #ff7b72;
+    --ok-bg: #12261a; --warn-bg: #2a1f0e; --bad-bg: #2d1414;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  a { color: var(--accent); }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.2rem; margin: 0 0 10px; display: flex; align-items: center; gap: 10px; }
+  .num {
+    display: inline-grid; place-items: center; width: 28px; height: 28px; flex: none;
+    border-radius: 50%; background: var(--accent); color: var(--accent-text); font-size: .9rem;
+  }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  section {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 18px 18px 8px; margin: 0 0 16px;
+  }
+  section.done { opacity: .55; }
+  p { margin: 0 0 12px; }
+  .cmd {
+    display: flex; align-items: stretch; gap: 0; margin: 0 0 12px;
+    background: var(--code-bg); border-radius: 8px; overflow: hidden;
+  }
+  .cmd code {
+    flex: 1; padding: 12px 14px; color: var(--code-text); white-space: pre-wrap; word-break: break-all;
+    font: 14px/1.5 ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  }
+  .cmd button {
+    flex: none; border: 0; padding: 0 16px; cursor: pointer; font: 600 14px system-ui, sans-serif;
+    background: var(--accent); color: var(--accent-text); min-width: 112px;
+  }
+  .cmd button:hover { filter: brightness(1.1); }
+  .cmd button.copied { background: var(--ok); color: #fff; }
+  .ok, .bad, .warn { border-radius: 6px; padding: 8px 12px; margin: 0 0 12px; }
+  .ok { background: var(--ok-bg); color: var(--ok); }
+  .bad { background: var(--bad-bg); color: var(--bad); }
+  .warn { background: var(--warn-bg); color: var(--warn); }
+  .ok code, .bad code, .warn code, p code, td code {
+    font: 13px ui-monospace, "DejaVu Sans Mono", monospace; background: rgba(127,127,127,.15);
+    padding: 1px 5px; border-radius: 4px;
+  }
+  .hint {
+    background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+    border-radius: 8px; padding: 12px 14px; margin: 0 0 20px;
+  }
+  label.check { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: .9rem; margin: 0 0 12px; cursor: pointer; }
+  input[type=date] { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 12px; font-size: .95rem; }
+  td { border-top: 1px solid var(--line); padding: 8px 6px; vertical-align: top; }
+  td:first-child { width: 40%; }
+  h3 { font-size: 1rem; margin: 26px 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .reset { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
+  @media (max-width: 560px) {
+    .cmd { flex-direction: column; }
+    .cmd button { padding: 10px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ausgeblendete Zonen einrichten</h1>
+  <p class="sub">Einmalig, etwa 15 Minuten (davon 10 Minuten warten). Stand 04.12.2026.</p>
+
+  <div class="hint">
+    <strong>Was danach anders ist:</strong> Zonen, die du in AutarkTrade ausblendest, schickt der Sync neu auch an Nexus.
+    Nexus rechnet nicht mit ihnen, zeigt sie aber in der Zonen-Kachel und schickt einen Push, wenn der Kurs bis 1,5 % herankommt.<br>
+    <strong>So geht’s:</strong> Auf <b>Kopieren</b> klicken und im Terminal mit <b>Ctrl+Shift+V</b> einfügen (nicht Ctrl+V), dann Enter.
+    Zeile beginnt mit <code>tb@Bernet</code> = PC, mit <code>ubuntu@ov-ebda03</code> = Server.
+  </div>
+
+  <section data-step="1">
+    <h2><span class="num">1</span>Pull Request übernehmen</h2>
+    <p>Auf GitHub öffnen: <a href="https://github.com/Toby369/Nexus-Atlas/pull/103" target="_blank" rel="noopener">github.com/Toby369/Nexus-Atlas/pull/103</a></p>
+    <p>Ganz unten auf <b>Merge pull request</b> klicken, dann auf <b>Confirm merge</b>.</p>
+    <div class="ok">✅ Oben steht ein lila Feld <b>Merged</b>.</div>
+    <div class="warn">Steht dort ein roter Haken bei den Prüfungen oder „This branch has conflicts“: nicht übernehmen, Claude fragen.</div>
+    <p>Danach 5 Minuten warten. Vercel stellt Nexus neu bereit, und GitHub braucht etwas, bis die neue Datei für den Server abrufbar ist.</p>
+    <label class="check"><input type="checkbox"> erledigt</label>
+  </section>
+
+  <section data-step="2">
+    <h2><span class="num">2</span>Anmelden</h2>
+    <p>Tailscale am PC muss an sein.</p>
+    <div class="cmd"><code>ssh vps</code><button>Kopieren</button></div>
+    <div class="ok">✅ Die Zeile beginnt mit <code>ubuntu@ov-ebda03</code>.</div>
+    <label class="check"><input type="checkbox"> erledigt</label>
+  </section>
+
+  <section data-step="3">
+    <h2><span class="num">3</span>Altes Skript sichern</h2>
+    <div class="cmd"><code>cp ~/.local/share/autark-sync/autark_sync.py ~/.local/share/autark-sync/autark_sync.py.vorher &amp;&amp; echo OK</code><button>Kopieren</button></div>
+    <div class="ok">✅ <code>OK</code></div>
+    <label class="check"><input type="checkbox"> erledigt</label>
+  </section>
+
+  <section data-step="4">
+    <h2><span class="num">4</span>Neues Skript holen</h2>
+    <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Toby369/Nexus-Atlas/main/tools/autark-sync/autark_sync.py -o ~/.local/share/autark-sync/autark_sync.py &amp;&amp; grep -c hidden_zones ~/.local/share/autark-sync/autark_sync.py</code><button>Kopieren</button></div>
+    <div class="ok">✅ Eine Zahl grösser als 0, zum Beispiel <code>3</code>.</div>
+    <div class="bad">❌ <code>0</code>: Die alte Datei kam nochmals. 5 Minuten warten und diesen Schritt wiederholen. Ist Schritt 1 wirklich „Merged“?</div>
+    <p>Der Timer nimmt die neue Datei beim nächsten Lauf von selbst, kein Neustart nötig.</p>
+    <label class="check"><input type="checkbox"> erledigt</label>
+  </section>
+
+  <section data-step="5">
+    <h2><span class="num">5</span>Testlauf ohne Senden</h2>
+    <div class="cmd"><code>set -a; . ~/.config/autark-sync.env; set +a; python3 ~/.local/share/autark-sync/autark_sync.py --dry-run | grep -A12 "ausgeblendete Zonen"</code><button>Kopieren</button></div>
+    <div class="ok">✅ Eine Zeile <code>N ausgeblendete Zonen für BTCUSDT (Nexus warnt bei Annäherung):</code>, darunter die Zonen mit Preis und Name.</div>
+    <p><code>0 ausgeblendete Zonen</code> ist auch richtig, wenn du gerade nichts ausgeblendet hast. Weiter mit Schritt 6.</p>
+    <div class="bad">❌ Eine Fehlermeldung mit <code>Traceback</code>: Schritt „Zurück zum alten Skript“ unten, dann Claude fragen.</div>
+    <label class="check"><input type="checkbox"> erledigt</label>
+  </section>
+
+  <section data-step="6">
+    <h2><span class="num">6</span>In AutarkTrade eine Zone ausblenden</h2>
+    <p>AutarkTrade öffnen: <a href="https://ov-ebda03.tail55bb6a.ts.net" target="_blank" rel="noopener">ov-ebda03.tail55bb6a.ts.net</a></p>
+    <p>Eine alte, weit entfernte Zone (Rechteck, Horizontale oder horizontaler Strahl) ausblenden, so wie du sonst eine Zeichnung ausblendest. <b>Nicht löschen.</b></p>
+    <div class="warn">Nur Rechtecke, Horizontalen und horizontale Strahlen zählen als Zonen. Trendlinien und andere Zeichnungen schickt der Sync nicht als ausgeblendete Zone.</div>
+    <label class="check"><input type="checkbox"> erledigt</label>
+  </section>
+
+  <section data-step="7">
+    <h2><span class="num">7</span>Sync prüfen</h2>
+    <p>5 Minuten warten, dann:</p>
+    <div class="cmd"><code>journalctl --user -u autark-sync -n 3 --no-pager</code><button>Kopieren</button></div>
+    <div class="ok">✅ Letzte Zeile mit aktueller Uhrzeit und <code>…, 1 ausgeblendete Zonen an Nexus übertragen</code> (oder mehr).</div>
+    <div class="bad">❌ <code>Nexus antwortet 4xx/5xx</code> oder <code>Fehler:</code>: Schritt „Zurück zum alten Skript“, dann Claude die Zeile zeigen.</div>
+    <label class="check"><input type="checkbox"> erledigt</label>
+  </section>
+
+  <section data-step="8">
+    <h2><span class="num">8</span>In Nexus nachsehen</h2>
+    <p>Nexus auf dem Handy öffnen (Seite neu laden), Kachel <b>2 · Zonen</b> aufklappen.</p>
+    <div class="ok">✅ Ganz unten steht <b>Ausgeblendet in AutarkTrade (1)</b>. Antippen zeigt die Zone mit Preis und Abstand.</div>
+    <p>Liegt eine ausgeblendete Zone höchstens 3 % vom Kurs entfernt, steht zusätzlich ein gelber Kasten „⚠ Ausgeblendete Zone in der Nähe“ in der Kachel.</p>
+    <div class="warn">Fehlt die Zeile: Ist das neue Nexus schon bereitgestellt? Auf <a href="https://vercel.com" target="_blank" rel="noopener">vercel.com</a> muss der neueste Eintrag „Ready“ zeigen. Sonst noch 5 Minuten warten.</div>
+    <label class="check"><input type="checkbox"> erledigt</label>
+  </section>
+
+  <section data-step="9">
+    <h2><span class="num">9</span>Abmelden</h2>
+    <div class="cmd"><code>exit</code><button>Kopieren</button></div>
+    <div class="ok">✅ Fertig! Ab jetzt alte Zonen ausblenden statt löschen.</div>
+    <label class="check"><input type="checkbox"> erledigt</label>
+  </section>
+
+  <p><button class="reset" id="reset">Häkchen zurücksetzen</button></p>
+
+  <h3>Zurück zum alten Skript (nur bei Fehlern in Schritt 5 oder 7)</h3>
+  <section>
+    <div class="cmd"><code>ssh vps</code><button>Kopieren</button></div>
+    <div class="cmd"><code>cp ~/.local/share/autark-sync/autark_sync.py.vorher ~/.local/share/autark-sync/autark_sync.py &amp;&amp; echo OK</code><button>Kopieren</button></div>
+    <div class="ok">✅ <code>OK</code>. Der Sync läuft wieder wie vorher, nur ohne ausgeblendete Zonen. Nichts geht verloren.</div>
+  </section>
+
+  <h3>Gut zu wissen</h3>
+  <section>
+    <table>
+      <tr><td>Push</td><td>Kommt, wenn eine abgeschlossene 1h-Kerze bis 1,5 % an eine ausgeblendete Zone heranreicht. Dieselbe Zone höchstens einmal pro Woche.</td></tr>
+      <tr><td>Zone wieder einblenden</td><td>Dann ist sie wieder eine normale Zone in Nexus (Regelcheck, Plan, Stops) und verschwindet aus der Liste der ausgeblendeten.</td></tr>
+      <tr><td>Zone löschen</td><td>Dann vergisst Nexus sie ganz. Für alte, wichtige Levels lieber ausblenden.</td></tr>
+      <tr><td>Name der Zone</td><td>Mit Zeiteinheit vorne („1h, …“, „4h, …“, „1D, …“) zeigt Nexus auch ihre Geschichte (Bruch, Retest).</td></tr>
+    </table>
+  </section>
+
+  <h3>Probleme</h3>
+  <section>
+    <table>
+      <tr><td><code>ssh: connect to host … timed out</code></td><td>Tailscale am PC ist aus. Einschalten, dann nochmals <code>ssh vps</code>.</td></tr>
+      <tr><td><code>Permission denied (publickey)</code></td><td><code>cat ~/.ssh/config</code> muss <code>IdentityFile ~/.ssh/id_vps</code> enthalten.</td></tr>
+      <tr><td><code>[sudo] Passwort für tb</code></td><td>Du bist am PC, nicht auf dem Server. Zuerst <code>ssh vps</code>.</td></tr>
+      <tr><td><code>curl: (22) … 404</code></td><td>Adresse falsch kopiert oder Pull Request noch nicht übernommen. Schritt 1 prüfen.</td></tr>
+      <tr><td>Sync-Zeile zeigt <code>401</code></td><td>Sync-Geheimnis passt nicht mehr, Claude fragen.</td></tr>
+    </table>
+  </section>
+</main>
+<script>
+  // Kopieren: Clipboard-API, sonst Rückfall über ein verstecktes Textfeld (file:// in manchen Browsern)
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(() => fallback(text));
+    }
+    return Promise.resolve(fallback(text));
+  }
+  function fallback(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } finally { ta.remove(); }
+  }
+  document.querySelectorAll('.cmd button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const text = btn.previousElementSibling.textContent;
+      copyText(text).then(() => {
+        btn.textContent = 'Kopiert ✓'; btn.classList.add('copied');
+        setTimeout(() => { btn.textContent = 'Kopieren'; btn.classList.remove('copied'); }, 1600);
+      });
+    });
+  });
+
+  // Häkchen pro Schritt merken (nur in diesem Browser)
+  const KEY = 'ausgeblendete-zonen-steps';
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+  document.querySelectorAll('section[data-step]').forEach(sec => {
+    const box = sec.querySelector('input[type=checkbox]');
+    const id = sec.dataset.step;
+    box.checked = !!saved[id]; sec.classList.toggle('done', box.checked);
+    box.addEventListener('change', () => {
+      saved[id] = box.checked; sec.classList.toggle('done', box.checked);
+      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {}
+    });
+  });
+  document.getElementById('reset').addEventListener('click', () => {
+    saved = {};
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    document.querySelectorAll('section[data-step]').forEach(sec => {
+      sec.querySelector('input[type=checkbox]').checked = false; sec.classList.remove('done');
+    });
+  });
+
+</script>
+</body>
+</html>

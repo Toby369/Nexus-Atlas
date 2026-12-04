@@ -25,8 +25,15 @@ import { cleanTrade, MAX_TRADE_IDS, MAX_TRADES } from "../_shared/autarkTradeCle
 // -> upsert_autark_trades (nur Aenderungen). "all_trade_ids" (taeglich)
 // markiert fehlende Trades als in AutarkTrade geloescht; Nexus loescht nie.
 // HTML wird hier nochmals zu Text, Texte werden gekuerzt.
+//
+// Seit 04.12.2026 optional "hidden_zones": die in AutarkTrade AUSGEBLENDETEN
+// Zonen, gleiches Format wie "zones" (id Pflicht). Eine leere Liste ist
+// gueltig (nichts mehr ausgeblendet). Landet ueber denselben RPC-Aufruf
+// (p_hidden) in autark_hidden_zones, nicht in own_zones: Nexus rechnet nicht
+// mit ihnen, warnt aber bei Annaeherung (send-state-change-push, Zonen-Kachel).
 
 const MAX_ZONES = 60;
+const MAX_HIDDEN_ZONES = 100;
 const MAX_DRAWINGS = 300;
 const MAX_POINTS = 30;
 const DRAWING_KINDS = new Set([
@@ -89,7 +96,7 @@ Deno.serve(async (req: Request) => {
   const provided = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!provided || !sameSecret(provided, expected)) return json({ success: false, error: "Nicht authentifiziert." }, 401);
 
-  let body: { symbol?: unknown; zones?: unknown; drawings?: unknown; allow_empty?: unknown; trades?: unknown; all_trade_ids?: unknown };
+  let body: { symbol?: unknown; zones?: unknown; hidden_zones?: unknown; drawings?: unknown; allow_empty?: unknown; trades?: unknown; all_trade_ids?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -116,8 +123,27 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  let drawings: Record<string, unknown>[] | null = null;
   const skipped: string[] = [];
+  // Ausgeblendete Zonen: eine fehlerhafte Zone wird uebersprungen, nicht der ganze Sync abgelehnt.
+  let hiddenZones: { id: number; lo: number; hi: number; label: string }[] | null = null;
+  if (body.hidden_zones !== undefined) {
+    if (!Array.isArray(body.hidden_zones) || body.hidden_zones.length > MAX_HIDDEN_ZONES) {
+      return json({ success: false, error: `hidden_zones muss eine Liste mit höchstens ${MAX_HIDDEN_ZONES} Einträgen sein.` }, 400);
+    }
+    hiddenZones = [];
+    for (const raw of body.hidden_zones as Record<string, unknown>[]) {
+      const id = Number(raw?.id);
+      const lo = Number(raw?.lo);
+      const hi = Number(raw?.hi);
+      if (!Number.isInteger(id) || !Number.isFinite(lo) || !Number.isFinite(hi) || lo <= 0 || hi < lo) {
+        skipped.push("Ausgeblendete Zone mit ungültiger id oder ungültigem Bereich.");
+        continue;
+      }
+      hiddenZones.push({ id, lo, hi, label: typeof raw?.label === "string" ? raw.label.slice(0, 120) : "" });
+    }
+  }
+
+  let drawings: Record<string, unknown>[] | null = null;
   if (body.drawings !== undefined) {
     if (!Array.isArray(body.drawings) || body.drawings.length > MAX_DRAWINGS) {
       return json({ success: false, error: `drawings muss eine Liste mit höchstens ${MAX_DRAWINGS} Einträgen sein.` }, 400);
@@ -156,6 +182,7 @@ Deno.serve(async (req: Request) => {
   const { data, error } = await supabase.rpc("replace_own_zones_from_autark", {
     p_zones: zones,
     p_allow_empty: body.allow_empty === true,
+    ...(hiddenZones !== null ? { p_hidden: hiddenZones } : {}),
   });
   if (error) return json({ success: false, error: error.message }, 500);
 
@@ -179,5 +206,8 @@ Deno.serve(async (req: Request) => {
     }
     tradeResult = res.data as Record<string, unknown>;
   }
-  return json({ success: true, zones: data, drawings: drawingCount, trades: tradeResult, skipped: skipped.slice(0, 10) }, 200);
+  return json(
+    { success: true, zones: data, hidden_zones: hiddenZones?.length ?? null, drawings: drawingCount, trades: tradeResult, skipped: skipped.slice(0, 10) },
+    200
+  );
 });

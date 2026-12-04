@@ -4,7 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { fetchPriceReferences } from "@/lib/priceChanges";
 import { getChartStructureData } from "@/lib/chartStructureContext";
 import { fetchClosedCandles } from "@/lib/candles";
-import { activeLevels, fetchAutarkSyncStatus, fetchOwnZones } from "@/lib/ownZones";
+import { activeLevels, fetchAutarkSyncStatus, fetchHiddenZones, fetchOwnZones } from "@/lib/ownZones";
 import { ZONE_HISTORY_CANDLES, zoneHistoryTexts } from "@/lib/zoneHistory";
 import { buildZoneWatches } from "@/lib/zoneWatchContext";
 import { suggestMissingZones, suggestionText } from "@/lib/zoneSuggestions";
@@ -558,6 +558,7 @@ export default async function Home({
     zoneCandles1h,
     zoneCandles4h,
     zoneCandles1d,
+    hiddenZones,
   ] = await Promise.all([
     getSnapshotHistory(),
     getLatestMarketState(),
@@ -600,6 +601,8 @@ export default async function Home({
     fetchClosedCandles("1h", ZONE_HISTORY_CANDLES),
     fetchClosedCandles("4h", ZONE_HISTORY_CANDLES),
     fetchClosedCandles("1d", ZONE_HISTORY_CANDLES),
+    // Ausgeblendete AutarkTrade-Zonen (04.12.2026): nur Anzeige und Erinnerung.
+    fetchHiddenZones(),
   ]);
 
   // Fallback, falls das Bundle-RPC fehlschlaegt (z.B. kurzzeitiger DB-
@@ -641,6 +644,11 @@ export default async function Home({
     .map((x) => ({ price: x.price, role: x.role, text: suggestionText(x) }));
   const zoneHistories = zoneHistoryTexts(
     ownZones.map((z) => ({ low: z.low ?? z.price, high: z.high ?? z.price, label: z.label })),
+    { "1h": zoneCandles1h, "4h": zoneCandles4h, "1d": zoneCandles1d }
+  );
+  // Geschichte auch fuer ausgeblendete Zonen (zeigt, was dort frueher passiert ist).
+  const hiddenZoneHistories = zoneHistoryTexts(
+    hiddenZones.map((z) => ({ low: z.low, high: z.high, label: z.label })),
     { "1h": zoneCandles1h, "4h": zoneCandles4h, "1d": zoneCandles1d }
   );
   const liquidationZonesForUi = latestLeverageMap
@@ -750,6 +758,8 @@ export default async function Home({
                         zoneHistories={zoneHistories}
                         zoneWatches={zoneWatches}
                         zoneSuggestions={zoneSuggestions}
+                        hiddenZones={hiddenZones}
+                        hiddenZoneHistories={hiddenZoneHistories}
                       />
                     ),
                     "lage-chart": (

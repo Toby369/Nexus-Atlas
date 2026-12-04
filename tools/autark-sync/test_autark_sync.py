@@ -75,6 +75,10 @@ class ReadZonesTest(unittest.TestCase):
             ],
         )
 
+    def test_versteckte_zonen_getrennt(self):
+        hidden = autark_sync.read_zones(self.db, "BTCUSDT", hidden=True)
+        self.assertEqual(hidden, [{"id": 5, "lo": 85000.0, "hi": 86000.0, "label": "versteckt"}])
+
     def test_datenbank_bleibt_unveraendert_lesend_geoeffnet(self):
         before = Path(self.db).read_bytes()
         autark_sync.read_zones(self.db, "BTCUSDT")
@@ -140,6 +144,9 @@ class ReadDrawingsTest(unittest.TestCase):
             self.assertEqual(captured["body"]["drawings"], [])
             autark_sync.send("https://example/autark-sync", "s", "BTCUSDT", [], False, [{"id": 1}])
             self.assertEqual(captured["body"]["drawings"], [{"id": 1}])
+            self.assertNotIn("hidden_zones", captured["body"])
+            autark_sync.send("https://example/autark-sync", "s", "BTCUSDT", [], False, None, hidden_zones=[])
+            self.assertEqual(captured["body"]["hidden_zones"], [])
 
 
 class RunOnceTest(unittest.TestCase):
@@ -157,6 +164,7 @@ class RunOnceTest(unittest.TestCase):
             autark_sync.run_once(self.cfg)
             self.assertEqual(send.call_count, 2)
             self.assertFalse(send.call_args.args[4])
+            self.assertEqual(send.call_args.args[8], [])
 
     def test_leere_liste_wird_ohne_flag_nicht_gesendet(self):
         empty = make_db([])

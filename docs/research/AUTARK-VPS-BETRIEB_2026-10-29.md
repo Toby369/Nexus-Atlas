@@ -69,7 +69,7 @@ journalctl --user -u autark-sync -n 5 --no-pager      # nach ≤ 5 min: „… Z
 Der Timer nimmt die neue Datei beim nächsten Lauf automatisch, kein Neustart nötig.
 Die Edge Function `autark-sync` (v5) nimmt alte und neue Skriptversionen an.
 Übertragen werden alle sichtbaren Zeichnungen ausser Pinsel und Emoji;
-ausgeblendete Zeichnungen gehen bewusst nicht an Nexus.
+ausgeblendete Zeichnungen zählen in Nexus nicht als Zonen; seit 04.12.2026 gehen ausgeblendete Rechtecke/Horizontalen/Strahlen als `hidden_zones` mit (Warnung bei Annäherung, Anleitung: `docs/ausgeblendete-zonen-einrichten.html`).
 
 **Journal-Sync** (seit 26.11.2026, gleiches Skript): Das Skript schickt auch das
 Trade-Journal (ohne Grid-Bots, ohne Screenshots, ohne KI-Reviews, ohne
