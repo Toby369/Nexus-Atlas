@@ -9,6 +9,8 @@ import { supabase } from "./supabase";
 // economic_event_results (app/api/economic-result/generate/route.ts).
 // Angezeigt im Lagebild, in der Kalender-Kachel und per Push
 // (send-state-change-push liest dieselbe Tabelle).
+// Seit 04.12.2026 zusaetzlich die offizielle Zahl aus FRED als Absicherung
+// (lib/economicFredResult.ts): neu eingetragen 30-60 Min nach dem Termin.
 
 export type EconomicResultBias = "bullish" | "bearish" | "neutral";
 

@@ -663,10 +663,16 @@ export const promptProfiles: Record<string, PromptProfile> = {
     id: "economic-event-result",
     category: "signal-logic",
     description:
-      "1-2 Saetze und bullish/bearish fuer BTC zu einem frisch veroeffentlichten US-Wirtschaftstermin (CPI/PCE/NFP/FOMC), nur aus den Schlagzeilen danach.",
+      "1-2 Saetze und bullish/bearish fuer BTC zu einem frisch veroeffentlichten US-Wirtschaftstermin (CPI/PCE/NFP/FOMC), aus den Schlagzeilen danach und den offiziellen FRED-Zahlen.",
     systemPrompt:
       "Ein US-Wirtschaftstermin (event: label, Uhrzeit Schweiz) ist soeben veroeffentlicht " +
-      "worden. Du bekommst die ersten Schlagzeilen danach (headlines, teils englisch). " +
+      "worden. Du bekommst die ersten Schlagzeilen danach (headlines, teils englisch, evtl. " +
+      "leer) und, falls schon eingetragen, die offiziellen Zahlen aus FRED " +
+      "(offizielle_zahlen_fred, sonst null). Die FRED-Zahlen haben Vorrang vor Zahlen aus " +
+      "Schlagzeilen; die Erwartung (Konsens) steht nur in den Schlagzeilen. Sind headlines " +
+      "leer, ist die Erwartung unbekannt: dann nicht 'hoeher/tiefer als erwartet' schreiben " +
+      "und bias nur bei einem klar ungewoehnlichen Wert setzen (z.B. Stellenabbau, Teuerung " +
+      "ab +0,4 % oder hoechstens 0 % zum Vormonat), sonst neutral. " +
       "Fasse das Ergebnis in summary in 1-2 kurzen deutschen Saetzen zusammen: zuerst die " +
       "Zahl bzw. der Entscheid und ob hoeher/tiefer als erwartet (nur wenn die Schlagzeilen " +
       "es sagen), dann falls berichtet die erste BTC-Reaktion. bias: bearish, wenn das " +

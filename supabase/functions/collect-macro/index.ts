@@ -66,6 +66,10 @@ const FRED_SERIES: FredSeries[] = [
   { seriesId: "CPIAUCSL", label: "Verbraucherpreisindex (CPI)" },
   { seriesId: "PCEPI", label: "PCE-Preisindex" },
   { seriesId: "PAYEMS", label: "Nonfarm Payrolls" },
+  // Arbeitslosenquote (Toby 04.12.2026): fuer die Einordnung des
+  // Arbeitsmarktberichts (lib/economicFredResult.ts). Eine FRED-Anfrage mehr
+  // pro Lauf, keine zusaetzliche Supabase-Anfrage (gleiches Insert).
+  { seriesId: "UNRATE", label: "Arbeitslosenquote" },
 ];
 
 function sleep(ms: number): Promise<void> {

@@ -10,14 +10,17 @@ import {
   type ResultHeadline,
 } from "@/lib/economicEventResult";
 import { fetchEventHeadlines, mergeHeadlines } from "@/lib/economicResultNews";
+import { EVENT_FRED_SERIES, findFredFacts, type MacroObservation } from "@/lib/economicFredResult";
 
 // POST /api/economic-result/generate
 //
 // Prueft alle verfolgten Wirtschaftstermine, deren Veroeffentlichung hoechstens
 // 6h zurueckliegt und fuer die noch keine Einordnung gespeichert ist. Liegen
-// passende Schlagzeilen vor (lib/economicEventResult.ts), schreibt die KI
-// 1-2 Saetze + bullish/bearish und speichert sie in economic_event_results.
-// Ohne Schlagzeilen: kein KI-Aufruf, nur DB-Reads.
+// passende Schlagzeilen vor (lib/economicEventResult.ts) ODER hat FRED den
+// neuen Wert eingetragen (lib/economicFredResult.ts, 04.12.2026), schreibt die
+// KI 1-2 Saetze + bullish/bearish und speichert sie in economic_event_results.
+// Was zuerst da ist, loest aus; die FRED-Zahl geht mit, sobald vorhanden.
+// Ohne beides: kein KI-Aufruf, nur DB-Reads.
 //
 // Aufrufer: send-state-change-push (alle 15 Min, CRON_SECRET -- siehe
 // lib/authGate.ts) fuer die Push-Meldung, und das Lagebild
@@ -79,12 +82,14 @@ export async function POST() {
       const extra = await fetchEventHeadlines(event.event_key);
       headlines = matchResultHeadlines(event.event_key, mergeHeadlines(headlines, extra), event.markMs);
     }
-    if (!headlinesReady(headlines, nowMs)) continue;
+    const fredFacts = await loadFredFacts(supabaseAdmin, event.event_key, event.markMs);
+    if (!headlinesReady(headlines, nowMs) && !fredFacts) continue;
 
     try {
       const analysis = await runTileAnalysis<{ bias: EconomicResultBias; summary: string }>("economic-event-result", {
         context: JSON.stringify({
           event: { label: event.label, zeit_schweiz: formatZurichTime(event.markMs) },
+          offizielle_zahlen_fred: fredFacts ? fredFacts.map((f) => f.text) : null,
           headlines: headlines.map((h) => ({
             zeit_schweiz: formatZurichTime(new Date(h.published_at).getTime()),
             titel: h.title_de ?? h.title,
@@ -121,4 +126,28 @@ export async function POST() {
     console.error("economic-result/generate:", errors.join(" | "));
   }
   return NextResponse.json({ success: errors.length === 0, results, error: errors.join(" | ") || undefined });
+}
+
+// FRED-Werte rund um den Termin aus macro_snapshots (collect-macro, alle 30 Min).
+// 3 Tage Vorlauf reichen, um den vor dem Termin bekannten Monat zu finden.
+async function loadFredFacts(
+  supabaseAdmin: ReturnType<typeof getSupabaseAdmin>,
+  eventKey: string,
+  markMs: number
+) {
+  const series = EVENT_FRED_SERIES[eventKey];
+  if (!series) return null;
+  const { data, error } = await supabaseAdmin
+    .from("macro_snapshots")
+    .select("symbol, timestamp_utc, last_price, prev_close, market_time_utc")
+    .in("symbol", series)
+    .eq("status", "ok")
+    .gte("timestamp_utc", new Date(markMs - 3 * 24 * 60 * 60_000).toISOString())
+    .order("timestamp_utc", { ascending: true })
+    .limit(1000);
+  if (error) {
+    console.error("economic-result/generate FRED:", error.message);
+    return null;
+  }
+  return findFredFacts(eventKey, (data ?? []) as MacroObservation[], markMs);
 }
