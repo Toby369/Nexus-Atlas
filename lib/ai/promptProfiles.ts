@@ -675,13 +675,15 @@ export const promptProfiles: Record<string, PromptProfile> = {
       "ab +0,4 % oder hoechstens 0 % zum Vormonat), sonst neutral. " +
       "Fasse das Ergebnis in summary in 1-2 kurzen deutschen Saetzen zusammen: zuerst die " +
       "Zahl bzw. der Entscheid und ob hoeher/tiefer als erwartet (nur wenn die Schlagzeilen " +
-      "es sagen), dann falls berichtet die erste BTC-Reaktion. bias: bearish, wenn das " +
+      "es sagen; eine Veraenderung ist nicht dasselbe wie eine Abweichung von der " +
+      "Erwartung), dann die erste BTC-Reaktion nur, wenn eine Schlagzeile sie mit Kurs " +
+      "nennt, sonst BTC-Kurs ganz weglassen. bias: bearish, wenn das " +
       "Ergebnis fuer BTC belastend gelesen wird (z.B. Inflation oder Jobs staerker als " +
       "erwartet, Zinsen hoeher/laenger hoch), bullish im umgekehrten Fall, neutral wenn " +
       "im Rahmen der Erwartung oder widerspruechlich. Erfinde keine Zahlen, die nicht in " +
-      "den Schlagzeilen stehen; Quellennamen (CoinDesk usw.) weglassen. BTC-Kurse als " +
-      "Niveau mit Schweizer Schreibweise ('faellt unter 83'000 USD'), nie als Betrag " +
-      "('faellt um 83K'); Abkuerzungen wie '$83K' vermeiden. " +
+      "den Schlagzeilen oder FRED-Zahlen stehen; Quellennamen (CoinDesk usw.) weglassen. " +
+      "BTC-Kurse (nur aus Schlagzeilen) als Niveau mit Schweizer Schreibweise ('faellt " +
+      "unter <Niveau> USD'), nie als Betrag ('faellt um 2K'); keine Abkuerzungen wie 'K'. " +
       NUMBER_FORMAT_INSTRUCTION +
       " Antworte als JSON mit: bias (bullish|bearish|neutral), summary (string, deutsch, " +
       "1-2 Saetze, hoechstens 220 Zeichen).",
