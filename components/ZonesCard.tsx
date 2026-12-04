@@ -12,7 +12,6 @@ import { zoneKey } from "@/lib/zoneHistory";
 import type { ZoneWatchView } from "@/lib/zoneWatchContext";
 import {
   HIDDEN_ZONE_NEAR_PCT,
-  hiddenZoneRange,
   hiddenZonesByPrice,
   nearHiddenZones,
   type HiddenZone,
@@ -112,6 +111,8 @@ function ZoneWatchBox({ watch }: { watch: ZoneWatchView }) {
   );
 }
 
+const hiddenRange = (d: { low: number; high: number }) => (d.low === d.high ? fmt(d.low) : `${fmt(d.low)}–${fmt(d.high)}`);
+
 function hiddenDistanceText(d: HiddenZoneDistance): string {
   if (d.side === "inside") return "Kurs in der Zone";
   return `${d.side === "above" ? "+" : "−"}${d.distancePct.toFixed(1)} %`;
@@ -139,7 +140,7 @@ function HiddenZonesSection({
               ⚠ Ausgeblendete Zone in der Nähe
               {d.label && <span className="font-normal text-text-muted"> · {d.label}</span>}
             </span>
-            <span className="font-mono tabular text-text">{hiddenZoneRange(d)}</span>
+            <span className="font-mono tabular text-text">{hiddenRange(d)}</span>
           </p>
           <p className="text-text-muted">
             {hiddenDistanceText(d)} · in AutarkTrade versteckt, Nexus rechnet nicht mit ihr. Wieder einblenden?
@@ -158,7 +159,7 @@ function HiddenZonesSection({
             <li key={d.id} className="grid grid-cols-[1fr_auto] gap-x-3 text-text-muted">
               <span className="truncate">{d.label ?? "(ohne Namen)"}</span>
               <span className="font-mono tabular text-text">
-                {hiddenZoneRange(d)} <span className="text-text-faint">{hiddenDistanceText(d)}</span>
+                {hiddenRange(d)} <span className="text-text-faint">{hiddenDistanceText(d)}</span>
               </span>
             </li>
           ))}
