@@ -10,6 +10,14 @@ import { fetchAutarkSyncStatus, isSyncStale, AUTARK_SYNC_STALE_MINUTES, type Aut
 import { computeTpSuggestions, type TpSuggestion } from "@/lib/tpStandard";
 import { zoneKey } from "@/lib/zoneHistory";
 import type { ZoneWatchView } from "@/lib/zoneWatchContext";
+import {
+  HIDDEN_ZONE_NEAR_PCT,
+  hiddenZoneRange,
+  hiddenZonesByPrice,
+  nearHiddenZones,
+  type HiddenZone,
+  type HiddenZoneDistance,
+} from "@/lib/hiddenZones";
 
 // Zonen-Kachel (Schritt 2 im Dashboard, Toby 22.10.2026): naechste
 // Verkaeufer-Zone ueber und Kaeufer-Zone unter dem Live-Kurs, mit Abstand,
@@ -23,6 +31,9 @@ import type { ZoneWatchView } from "@/lib/zoneWatchContext";
 // 20.11.2026: Zonen mit Gedaechtnis (lib/zoneHistory.ts): unter jeder Zone ihre
 // Geschichte (Beruehrungen, Fehlausbruch, Bruch, Retest), berechnet aus den
 // Kerzen der Zeiteinheit im Namen.
+// 04.12.2026: in AutarkTrade ausgeblendete Zonen. Nexus rechnet nicht mit
+// ihnen, zeigt aber einen Hinweis, sobald der Kurs bis HIDDEN_ZONE_NEAR_PCT
+// herankommt, und klappbar die ganze Liste (wo liegt was Verstecktes).
 
 const fmt = (n: number) => n.toLocaleString("de-CH", { maximumFractionDigits: 0 });
 const fmtTime = (iso: string) =>
@@ -97,6 +108,62 @@ function ZoneWatchBox({ watch }: { watch: ZoneWatchView }) {
         </p>
       ))}
       <p className="text-[11px] text-text-faint">Stand {fmtTime(watch.asOf)} (15m)</p>
+    </div>
+  );
+}
+
+function hiddenDistanceText(d: HiddenZoneDistance): string {
+  if (d.side === "inside") return "Kurs in der Zone";
+  return `${d.side === "above" ? "+" : "−"}${d.distancePct.toFixed(1)} %`;
+}
+
+/** Ausgeblendete Zonen: Hinweis fuer nahe, klappbare Liste fuer alle. */
+function HiddenZonesSection({
+  zones,
+  price,
+  histories,
+}: {
+  zones: HiddenZone[];
+  price: number | null;
+  histories: Record<string, string>;
+}) {
+  if (zones.length === 0 || price === null) return null;
+  const near = nearHiddenZones(zones, price);
+  const all = hiddenZonesByPrice(zones, price);
+  return (
+    <div className="space-y-1.5">
+      {near.map((d) => (
+        <div key={d.id} className="rounded-md border border-dashed border-warn/60 bg-warn/10 px-3 py-2 text-xs">
+          <p className="flex justify-between gap-3 font-semibold text-warn">
+            <span>
+              ⚠ Ausgeblendete Zone in der Nähe
+              {d.label && <span className="font-normal text-text-muted"> · {d.label}</span>}
+            </span>
+            <span className="font-mono tabular text-text">{hiddenZoneRange(d)}</span>
+          </p>
+          <p className="text-text-muted">
+            {hiddenDistanceText(d)} · in AutarkTrade versteckt, Nexus rechnet nicht mit ihr. Wieder einblenden?
+          </p>
+          {histories[zoneKey(d.low, d.high)] && (
+            <p className="mt-1 border-t border-border/40 pt-1 text-[11px] text-text-faint">{histories[zoneKey(d.low, d.high)]}</p>
+          )}
+        </div>
+      ))}
+      <details className="text-xs">
+        <summary className="cursor-pointer text-[11px] text-text-faint">
+          Ausgeblendet in AutarkTrade ({all.length}) · Hinweis ab {HIDDEN_ZONE_NEAR_PCT} %
+        </summary>
+        <ul className="mt-1 space-y-0.5">
+          {all.map((d) => (
+            <li key={d.id} className="grid grid-cols-[1fr_auto] gap-x-3 text-text-muted">
+              <span className="truncate">{d.label ?? "(ohne Namen)"}</span>
+              <span className="font-mono tabular text-text">
+                {hiddenZoneRange(d)} <span className="text-text-faint">{hiddenDistanceText(d)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
     </div>
   );
 }
@@ -261,6 +328,8 @@ export default function ZonesCard({
   zoneHistories = {},
   zoneWatches = [],
   zoneSuggestions = [],
+  hiddenZones = [],
+  hiddenZoneHistories = {},
 }: {
   /** Aktive Levels: eigene Zonen, falls vorhanden, sonst Nexus-Keylevels. */
   keyLevels: { price: number; low?: number | null; high?: number | null; label?: string | null }[];
@@ -275,6 +344,10 @@ export default function ZonesCard({
   zoneWatches?: ZoneWatchView[];
   /** Phase 5: gedrehte Nexus-Keylevels ohne eigene Zone (nur Vorschlag). */
   zoneSuggestions?: { price: number; role: "R" | "S"; text: string }[];
+  /** In AutarkTrade ausgeblendete Zonen (nur Hinweis, keine Rechnung). */
+  hiddenZones?: HiddenZone[];
+  /** Geschichte je ausgeblendeter Zone, Schluessel zoneKey(low, high). */
+  hiddenZoneHistories?: Record<string, string>;
 }) {
   const { latest } = useLivePriceData();
   const price = latest?.last_price ?? null;
@@ -321,10 +394,11 @@ export default function ZonesCard({
       : [above[0] && `↑ ${fmt(above[0].price)} +${above[0].distancePct.toFixed(1)} %`, below[0] && `↓ ${fmt(below[0].price)} −${below[0].distancePct.toFixed(1)} %`]
           .filter(Boolean)
           .join(" · ") || "Keine Zonen in der Nähe";
-  const line = autark && stale ? `${baseLine} · ⚠ Zonen veraltet` : baseLine;
+  const hiddenNear = price !== null && nearHiddenZones(hiddenZones, price).length > 0;
+  const line = [baseLine, autark && stale && "⚠ Zonen veraltet", hiddenNear && "⚠ ausgeblendete Zone nah"].filter(Boolean).join(" · ");
 
   return (
-    <StepCard step={2} title="Zonen" line={line} tone={autark && stale ? "warn" : "neutral"} info={zonesInfo} usageId="zones">
+    <StepCard step={2} title="Zonen" line={line} tone={(autark && stale) || hiddenNear ? "warn" : "neutral"} info={zonesInfo} usageId="zones">
       <p className="text-[11px] text-text-faint">
         {autark ? "Zonen aus AutarkTrade" : ownZones.length > 0 ? "Deine Zonen" : "Nexus-Keylevels"} · Stop hinter der Zone
       </p>
@@ -364,6 +438,7 @@ export default function ZonesCard({
         </div>
       )}
       <LiqLine dir="↓" target={liq.below} />
+      <HiddenZonesSection zones={hiddenZones} price={price} histories={hiddenZoneHistories} />
       <OwnZonesEditor
         ownZones={ownZones}
         nexusLevels={nexusLevels}

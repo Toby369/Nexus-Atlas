@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
 import type { ZoneLevel } from "./zones";
+import type { HiddenZone } from "./hiddenZones";
 
 // Eigene Zonen (Toby 27.10.2026, Regel: "eigene Chart-Levels, Nexus als
 // Abgleich"). Sobald mindestens eine eingetragen ist, rechnen Regelcheck,
@@ -44,6 +45,24 @@ export async function fetchOwnZones(): Promise<OwnZone[]> {
     high: num(r.price_high),
     label: typeof r.label === "string" && r.label.trim() ? r.label.trim() : null,
     source: (r.source as string) ?? "manual",
+  }));
+}
+
+/**
+ * In AutarkTrade ausgeblendete Zonen (Toby 04.12.2026). Nexus rechnet nicht
+ * mit ihnen, zeigt sie aber in der Zonen-Kachel und warnt bei Annaeherung.
+ */
+export async function fetchHiddenZones(): Promise<HiddenZone[]> {
+  const { data, error } = await supabase.from("autark_hidden_zones").select("autark_id, price_low, price_high, label");
+  if (error || !data) {
+    if (error) console.error("Ausgeblendete Zonen: Fehler beim Laden:", error.message);
+    return [];
+  }
+  return data.map((r) => ({
+    id: Number(r.autark_id),
+    low: Number(r.price_low),
+    high: Number(r.price_high),
+    label: typeof r.label === "string" && r.label.trim() ? r.label.trim() : null,
   }));
 }
 

@@ -17,6 +17,12 @@ pinsel und emoji, nie versteckte. Gesendet im selben Request als "drawings"
 (Nexus-Tabelle autark_drawings). Beim AVWAP speichert AutarkTrade nur den
 Anker (punkte[0].t); den Wert rechnet Nexus selbst aus den Kerzen.
 
+Seit 04.12.2026 zusaetzlich die VERSTECKTEN Zonen (read_zones mit hidden=True,
+gleiche Typen) als "hidden_zones": Nexus legt sie getrennt ab (autark_hidden_zones),
+rechnet nicht mit ihnen und warnt, wenn der Kurs in ihre Naehe kommt. Eine
+leere Liste wird mitgesendet (= nichts mehr ausgeblendet); bei einem Lesefehler
+faellt das Feld weg und Nexus laesst den alten Stand stehen.
+
 Seit 26.11.2026 zusaetzlich das Trade-Journal (read_trades), PRIVAT, in Nexus
 nur serverseitig lesbar. Quelle (TradeNote-Schema, mit der AutarkTrade-Session
 abgestimmt): trades (eine Zeile pro Tag und Boerse, Trades als JSON-Liste),
@@ -373,15 +379,19 @@ def read_trades(db_path: str, now: float | None = None, full: bool = False) -> t
     return trades[:MAX_TRADES], (all_ids if full else None)
 
 
-def read_zones(db_path: str, symbol: str) -> list[dict]:
-    """Zonen eines Symbols aus chart_zeichnungen, nur lesend geoeffnet."""
+def read_zones(db_path: str, symbol: str, hidden: bool = False) -> list[dict]:
+    """Zonen eines Symbols aus chart_zeichnungen, nur lesend geoeffnet.
+
+    hidden=False: sichtbare Zonen (Standard); hidden=True: nur die in
+    AutarkTrade ausgeblendeten (versteckt = 1).
+    """
     uri = f"file:{Path(db_path).resolve()}?mode=ro"
     con = sqlite3.connect(uri, uri=True, timeout=10)
     try:
         rows = con.execute(
             "select id, typ, punkte, stil from chart_zeichnungen "
-            "where symbol = ? and coalesce(versteckt, 0) = 0 and typ in (?, ?, ?) order by id",
-            (symbol, *ZONE_TYPES),
+            "where symbol = ? and (coalesce(versteckt, 0) <> 0) = ? and typ in (?, ?, ?) order by id",
+            (symbol, 1 if hidden else 0, *ZONE_TYPES),
         ).fetchall()
     finally:
         con.close()
@@ -415,8 +425,12 @@ def send(
     drawings: list[dict] | None = None,
     trades: list[dict] | None = None,
     all_trade_ids: list[str] | None = None,
+    hidden_zones: list[dict] | None = None,
 ) -> dict:
     payload = {"symbol": symbol, "zones": zones, "allow_empty": allow_empty}
+    # Ausgeblendete Zonen: auch leer senden (alles wieder eingeblendet); None = Feld weglassen.
+    if hidden_zones is not None:
+        payload["hidden_zones"] = hidden_zones
     if trades is not None:
         payload["trades"] = trades
     # Eine leere ID-Liste nie senden (Nexus wuerde sie ohnehin ignorieren).
@@ -468,6 +482,10 @@ def run_once(cfg: dict) -> str:
         # oder einer leeren Datenbank still zu loeschen.
         return "keine Zonen gefunden, nichts gesendet (AUTARK_ALLOW_EMPTY=1 zum Leeren)"
     drawings = read_drawings(cfg["db"], cfg["symbol"])
+    try:
+        hidden = read_zones(cfg["db"], cfg["symbol"], hidden=True)
+    except sqlite3.Error:
+        hidden = None
     trades = all_ids = None
     journal_note = ""
     now = time.time()
@@ -481,7 +499,7 @@ def run_once(cfg: dict) -> str:
             trades = all_ids = None
             journal_note = f" (Journal nicht lesbar: {e})"
     result = send(
-        cfg["url"], cfg["secret"], cfg["symbol"], zones, bool(cfg.get("allow_empty")), drawings, trades, all_ids
+        cfg["url"], cfg["secret"], cfg["symbol"], zones, bool(cfg.get("allow_empty")), drawings, trades, all_ids, hidden
     )
     if not result.get("success"):
         raise RuntimeError(f"Nexus meldet Fehler: {result}")
@@ -490,6 +508,8 @@ def run_once(cfg: dict) -> str:
     msg = f"{result.get('zones', len(zones))} Zonen"
     if result.get("drawings") is not None:
         msg += f", {result['drawings']} Zeichnungen"
+    if hidden:
+        msg += f", {len(hidden)} ausgeblendete Zonen"
     tr = result.get("trades")
     if isinstance(tr, dict):
         msg += f", Journal {tr.get('total')} Trades ({tr.get('changed', 0)} neu/geändert"
@@ -534,6 +554,11 @@ def main(argv: list[str] | None = None) -> int:
         zones = read_zones(cfg["db"], cfg["symbol"])
         print(f"{len(zones)} Zonen für {cfg['symbol']}:")
         for z in sorted(zones, key=lambda z: -z["hi"]):
+            span = f"{z['lo']:,.0f}" if z["lo"] == z["hi"] else f"{z['lo']:,.0f}–{z['hi']:,.0f}"
+            print(f"  {span:>20}  {z['label'] or '(ohne Namen)'}")
+        hidden = read_zones(cfg["db"], cfg["symbol"], hidden=True)
+        print(f"{len(hidden)} ausgeblendete Zonen für {cfg['symbol']} (Nexus warnt bei Annäherung):")
+        for z in sorted(hidden, key=lambda z: -z["hi"]):
             span = f"{z['lo']:,.0f}" if z["lo"] == z["hi"] else f"{z['lo']:,.0f}–{z['hi']:,.0f}"
             print(f"  {span:>20}  {z['label'] or '(ohne Namen)'}")
         drawings = read_drawings(cfg["db"], cfg["symbol"])

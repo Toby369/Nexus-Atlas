@@ -3,6 +3,14 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 import { zoneAlarmsForPush } from "../_shared/zoneAlarmCore.ts";
 import {
+  HIDDEN_ZONE_PUSH_PCT,
+  HIDDEN_ZONE_PUSH_REPEAT_DAYS,
+  hiddenZonePushKey,
+  hiddenZonePushText,
+  hiddenZonesReached,
+  type HiddenZone,
+} from "../_shared/hiddenZoneCore.ts";
+import {
   computeZoneHistory,
   timeframeFromLabel,
   ZONE_HISTORY_CANDLES,
@@ -641,6 +649,75 @@ async function zoneAlarmEvents(supabase: ReturnType<typeof createClient>, nowMs:
     }));
 }
 
+// Ausgeblendete Zonen (Toby 04.12.2026): alte Zonen blendet Toby in
+// AutarkTrade aus statt sie zu loeschen; der Sync legt sie in
+// autark_hidden_zones ab. Einmal pro Stunde (erster Lauf nach dem 1h-Schluss,
+// wie die Zonen-Ergebnisse): Reicht die letzte abgeschlossene 1h-Kerze bis auf
+// HIDDEN_ZONE_PUSH_PCT an eine ausgeblendete Zone heran, ein Push. Dieselbe
+// Zone hoechstens alle HIDDEN_ZONE_PUSH_REPEAT_DAYS Tage (Dedupe ueber
+// push_messages, kind "hidden_zone", Schluessel in details[0]).
+// Abfragen pro Stunde: 1 (keine ausgeblendeten Zonen) bis 3.
+const HIDDEN_ZONE_EXPLANATION =
+  "Du hast diese Zone in AutarkTrade ausgeblendet, weil sie damals weit weg war. Jetzt ist der Kurs wieder in der Nähe. " +
+  "Nexus rechnet nicht mit ausgeblendeten Zonen (Regelcheck, Plan, Stops), erinnert aber an sie. " +
+  "Wenn die Zone noch zählt: in AutarkTrade wieder einblenden, dann übernimmt Nexus sie als normale Zone mit ihrer Geschichte. " +
+  "Das ist eine Erinnerung, keine Vorhersage.";
+
+async function hiddenZoneEvents(supabase: ReturnType<typeof createClient>, nowMs: number): Promise<PushEvent[]> {
+  if (new Date(nowMs).getUTCMinutes() >= 15) return [];
+  const { data: rows, error } = await supabase.from("autark_hidden_zones").select("autark_id, price_low, price_high, label");
+  if (error || !rows || rows.length === 0) {
+    if (error) console.error("autark_hidden_zones:", error.message);
+    return [];
+  }
+  const zones: HiddenZone[] = (rows as { autark_id: number; price_low: number; price_high: number; label: string | null }[]).map((r) => ({
+    id: Number(r.autark_id),
+    low: Number(r.price_low),
+    high: Number(r.price_high),
+    label: r.label,
+  }));
+  const { data: candles, error: candleError } = await supabase
+    .from("candles")
+    .select("open_time, high, low, close")
+    .eq("exchange", "binance")
+    .eq("symbol", "BTCUSDT")
+    .eq("interval", "1h")
+    .order("open_time", { ascending: false })
+    .limit(2);
+  if (candleError || !candles) {
+    if (candleError) console.error("candles 1h:", candleError.message);
+    return [];
+  }
+  const last = (candles as { open_time: string; high: number; low: number; close: number }[]).find(
+    (c) => new Date(c.open_time).getTime() + 3_600_000 <= nowMs
+  );
+  if (!last) return [];
+  const reached = hiddenZonesReached(zones, { high: Number(last.high), low: Number(last.low), close: Number(last.close) }, HIDDEN_ZONE_PUSH_PCT);
+  if (reached.length === 0) return [];
+
+  const { data: sentRows } = await supabase
+    .from("push_messages")
+    .select("details")
+    .eq("kind", "hidden_zone")
+    .gte("created_at", new Date(nowMs - HIDDEN_ZONE_PUSH_REPEAT_DAYS * 24 * 60 * MINUTE_MS).toISOString());
+  const sentKeys = new Set(
+    ((sentRows ?? []) as { details: unknown }[]).map((r) => (Array.isArray(r.details) ? String(r.details[0]) : ""))
+  );
+  return reached
+    .filter((z) => !sentKeys.has(hiddenZonePushKey(z)))
+    .slice(0, 2)
+    .map((z) => {
+      const t = hiddenZonePushText(z);
+      return {
+        kind: "hidden_zone",
+        title: `Nexus Atlas — ${t.title}`,
+        body: t.body,
+        explanation: HIDDEN_ZONE_EXPLANATION,
+        details: [hiddenZonePushKey(z), candleLabel("1h", last.open_time), `Schwelle: ${HIDDEN_ZONE_PUSH_PCT} % vor der Zone`],
+      };
+    });
+}
+
 Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -977,6 +1054,13 @@ Deno.serve(async (req: Request) => {
     events.push(...(await zoneAlarmEvents(supabase, nowMs)));
   } catch (err) {
     console.error("Zonen-Alarme:", err instanceof Error ? err.message : String(err));
+  }
+
+  // 6b) Ausgeblendete Zonen in Reichweite, siehe hiddenZoneEvents.
+  try {
+    events.push(...(await hiddenZoneEvents(supabase, nowMs)));
+  } catch (err) {
+    console.error("Ausgeblendete Zonen:", err instanceof Error ? err.message : String(err));
   }
 
   // 6) Datenbank-Speicher (Toby 29.10.2026): Supabase Free-Plan erlaubt 500 MB,
