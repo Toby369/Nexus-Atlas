@@ -29,6 +29,12 @@ export interface Scenario {
   stop: string;
   target: string;
   invalid: string;
+  /**
+   * Wann Richtung, Einstieg, Stop oder Ziel zuletzt geaendert wurden (ISO).
+   * Setzt nur der Server beim Speichern (lib/planOutcome.ts stampScenarios);
+   * ab hier wertet Nexus das Szenario an den Kursen aus.
+   */
+  setAt?: string;
 }
 
 export interface DailyPlanData {
