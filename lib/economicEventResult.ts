@@ -31,7 +31,8 @@ export interface ResultHeadline {
 export const EVENT_HEADLINE_PATTERN: Record<string, RegExp> = {
   cpi: /\bCPI\b|\bVPI\b|consumer price|verbraucherpreis|inflation/i,
   pce: /\bPCE\b|personal consumption|konsumausgaben|inflation/i,
-  nfp: /non-?farm|payrolls|jobs report|arbeitsmarkt|besch(ä|ae)ftigung|unemployment|arbeitslos/i,
+  // 04.12.2026: auch "jobs fell/added", "adds 165,000 jobs", "employment report".
+  nfp: /non-?farm|payrolls|jobs (report|data|fell|rose|added|numbers)|\badds? [\d,.]+k? jobs|employment (report|situation)|arbeitsmarkt|besch(ä|ae)ftigung|unemployment|arbeitslos/i,
   fomc: /\bFOMC\b|zinsentscheid|leitzins|rate (cut|hike|decision)|zinssenkung|zinserh(ö|oe)hung|powell/i,
 };
 

@@ -9,6 +9,7 @@ import {
   type EconomicResultBias,
   type ResultHeadline,
 } from "@/lib/economicEventResult";
+import { fetchEventHeadlines, mergeHeadlines } from "@/lib/economicResultNews";
 
 // POST /api/economic-result/generate
 //
@@ -71,7 +72,13 @@ export async function POST() {
       .gte("published_at", new Date(event.markMs).toISOString())
       .order("published_at", { ascending: true })
       .limit(200);
-    const headlines = matchResultHeadlines(event.event_key, (news ?? []) as ResultHeadline[], event.markMs);
+    let headlines = matchResultHeadlines(event.event_key, (news ?? []) as ResultHeadline[], event.markMs);
+    // Reicht news_events nicht (Sammler liest nur Bitcoin-Meldungen, BLS
+    // sperrt), Google News gezielt fuer diesen Termin fragen.
+    if (!headlinesReady(headlines, nowMs)) {
+      const extra = await fetchEventHeadlines(event.event_key);
+      headlines = matchResultHeadlines(event.event_key, mergeHeadlines(headlines, extra), event.markMs);
+    }
     if (!headlinesReady(headlines, nowMs)) continue;
 
     try {
