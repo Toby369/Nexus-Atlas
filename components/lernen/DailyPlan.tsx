@@ -36,6 +36,7 @@ import {
   type Scenario,
 } from "@/lib/dailyPlan";
 import { OUTCOME_LABEL, type ScenarioOutcome } from "@/lib/planOutcome";
+import PlanPhotos from "@/components/lernen/PlanPhotos";
 
 // Tagesplan: fester Morgen-Ablauf (20 Min.) mit Wenn-Dann-Plan am Ende.
 // Ein Plan pro Tag in daily_plans; Lesen per Anon-Key, Schreiben ueber
@@ -442,6 +443,7 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
               <p className="text-sm font-medium text-text">Plan schreiben</p>
               <span className="text-[10px] uppercase tracking-[0.12em] text-text-faint">3–5 Min</span>
             </div>
+            <PlanPhotos date={date} photos={plan.photos} onChange={(photos) => update({ photos })} />
             <Q label="Tagesgedanke (frei)">
               <textarea
                 id="dp-thought"

@@ -42,6 +42,12 @@ export interface Scenario {
 export interface DailyPlanData {
   /** Tagesgedanke, frei (Toby 04.12.2026), z. B. "CPI um 14:30, vorher nichts". */
   thought: string;
+  /**
+   * Chart-Fotos des Tages (Toby 06.12.2026: 1-3 pro Tag), Pfade im privaten
+   * Storage-Bucket plan-photos ("YYYY-MM-DD/<uuid>.jpg"). Hochladen, anzeigen
+   * und loeschen nur ueber /api/daily-plan/photo.
+   */
+  photos: string[];
   events: "ja" | "nein" | null;
   block: string;
   price: string;
@@ -63,6 +69,9 @@ export interface DailyPlanData {
 export const MIN_CRV = 1.5;
 export const MAX_ZONES = 6;
 export const MAX_SCENARIOS = 4;
+export const MAX_PHOTOS = 3;
+/** Gueltiger Foto-Pfad im Bucket; alles andere verwirft normalizePlan. */
+export const PHOTO_PATH_RE = /^\d{4}-\d{2}-\d{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
 /** Minuten je Schritt: Termine, Tageschart, Zonen, Perp-Lage, Plan. */
 export const STEP_MINUTES = [2, 5, 5, 3, 5] as const;
 export const STEP_NAMES = ["Termine", "Tageschart", "Zonen", "Perp-Lage", "Plan schreiben"] as const;
@@ -85,6 +94,7 @@ export function newScenario(dir: Direction): Scenario {
 export function emptyPlan(previousZones: PlanZone[] = []): DailyPlanData {
   return {
     thought: "",
+    photos: [],
     events: null,
     block: "",
     price: "",
@@ -347,6 +357,9 @@ export function normalizePlan(raw: unknown): DailyPlanData {
     ...base,
     ...r,
     thought: typeof r.thought === "string" ? r.thought : "",
+    photos: Array.isArray(r.photos)
+      ? r.photos.filter((p): p is string => typeof p === "string" && PHOTO_PATH_RE.test(p)).slice(0, MAX_PHOTOS)
+      : [],
     zones: Array.isArray(r.zones) ? r.zones.slice(0, MAX_ZONES) : base.zones,
     scens: Array.isArray(r.scens) ? r.scens.slice(0, MAX_SCENARIOS) : base.scens,
   };
