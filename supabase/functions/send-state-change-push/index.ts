@@ -3,6 +3,14 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 import { zoneAlarmsForPush } from "../_shared/zoneAlarmCore.ts";
 import {
+  PLAN_LATE_HOURS,
+  findPlanTriggers,
+  isPlanQuietHour,
+  zurichDateOf,
+  zurichMidnight,
+  type PlanScenarioLite,
+} from "../_shared/planTrigger.ts";
+import {
   HIDDEN_ZONE_PUSH_PCT,
   HIDDEN_ZONE_PUSH_REPEAT_DAYS,
   hiddenZonePushKey,
@@ -649,6 +657,83 @@ async function zoneAlarmEvents(supabase: ReturnType<typeof createClient>, nowMs:
     }));
 }
 
+// Tagesplan-Ideen (Toby 06.12.2026): Beruehrt der Preis den Einstieg einer
+// Idee aus dem heutigen Plan, ein Push (Regeln in _shared/planTrigger.ts).
+// Ruhezeit 23-6 Uhr; was nachts ausgeloest hat, kommt um 6 Uhr, wenn es
+// hoechstens PLAN_LATE_HOURS alt ist. Dedupe ueber push_messages
+// (kind "plan_idea", Schluessel in details[0]); eine geaenderte Idee hat einen
+// neuen Zeitstempel und damit einen neuen Schluessel.
+// Abfragen je Lauf: 1 (kein Plan) bis 3.
+const PLAN_IDEA_EXPLANATION =
+  "Du hast diese Idee heute Morgen in deinen Tagesplan geschrieben. Der Preis hat jetzt deinen Einstieg berührt. " +
+  "Nexus prüft nur den Preis, nicht deine Bestätigung: Schau auf den Chart, ob sie da ist, bevor du einsteigst. " +
+  "Kommt sie nicht, ist das auch ein Ergebnis. Danach wertet Nexus die Idee weiter aus (Ziel oder Stop zuerst).";
+
+async function planIdeaEvents(supabase: ReturnType<typeof createClient>, nowMs: number): Promise<PushEvent[]> {
+  if (isPlanQuietHour(nowMs)) return [];
+  const date = zurichDateOf(nowMs);
+  const { data: row, error } = await supabase.from("daily_plans").select("data").eq("plan_date", date).maybeSingle();
+  if (error) {
+    console.error("daily_plans:", error.message);
+    return [];
+  }
+  const scens = ((row as { data?: { scens?: unknown } } | null)?.data)?.scens;
+  if (!Array.isArray(scens) || scens.length === 0) return [];
+  const dayStart = zurichMidnight(date);
+  const dayEnd = zurichMidnight(zurichDateOf(dayStart + 36 * 60 * MINUTE_MS));
+  const { data: candleRows, error: candleError } = await supabase
+    .from("candles")
+    .select("open_time, high, low")
+    .eq("exchange", "binance")
+    .eq("symbol", "BTCUSDT")
+    .eq("interval", "15m")
+    .gte("open_time", new Date(dayStart).toISOString())
+    .order("open_time", { ascending: true })
+    .limit(120);
+  if (candleError) {
+    console.error("candles 15m (Plan):", candleError.message);
+    return [];
+  }
+  const candles = ((candleRows ?? []) as { open_time: string; high: number; low: number }[])
+    .map((r) => ({ openTime: new Date(r.open_time).toISOString(), high: Number(r.high), low: Number(r.low) }))
+    .filter((c) => Date.parse(c.openTime) + 15 * MINUTE_MS <= nowMs);
+  const triggers = findPlanTriggers(scens as PlanScenarioLite[], date, dayStart, dayEnd, candles).filter(
+    (t) => Date.parse(t.triggeredAt) >= nowMs - PLAN_LATE_HOURS * 60 * MINUTE_MS
+  );
+  if (triggers.length === 0) return [];
+
+  const { data: sentRows } = await supabase
+    .from("push_messages")
+    .select("details")
+    .eq("kind", "plan_idea")
+    .gte("created_at", new Date(dayStart - 24 * 60 * MINUTE_MS).toISOString());
+  const sentKeys = new Set(
+    ((sentRows ?? []) as { details: unknown }[]).map((r) => (Array.isArray(r.details) ? String(r.details[0]) : ""))
+  );
+  const fmt = (n: number) => Math.round(n).toLocaleString("de-CH").replace(/[\u2019\u00a0]/g, "'");
+  const time = (iso: string) =>
+    new Intl.DateTimeFormat("de-CH", { timeZone: DISPLAY_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+  return triggers
+    .filter((t) => !sentKeys.has(t.key))
+    .map((t) => {
+      const richtung = t.dir === "long" ? "Long" : "Short";
+      const idee = t.idea ? ` „${t.idea.length > 80 ? `${t.idea.slice(0, 79)}…` : t.idea}“` : "";
+      return {
+        kind: "plan_idea",
+        title: `Nexus Atlas — Idee ${t.letter} ausgelöst (${richtung})`,
+        body: `Einstieg ${fmt(t.entry)} berührt (Kerze ${time(t.triggeredAt)} Uhr).${idee} Stop ${fmt(t.stop)}, Ziel ${fmt(t.target)}, CRV ${t.crv.toFixed(1)}. Bestätigung prüfen.`,
+        explanation: PLAN_IDEA_EXPLANATION,
+        details: [
+          t.key,
+          `Idee ${t.letter}: ${richtung}`,
+          `Einstieg ${fmt(t.entry)} · Stop ${fmt(t.stop)} · Ziel ${fmt(t.target)} · CRV ${t.crv.toFixed(1)}`,
+          `15m-Kerze ab ${time(t.triggeredAt)} Uhr`,
+        ],
+        link: "/lernen",
+      };
+    });
+}
+
 // Ausgeblendete Zonen (Toby 04.12.2026): alte Zonen blendet Toby in
 // AutarkTrade aus statt sie zu loeschen; der Sync legt sie in
 // autark_hidden_zones ab. Einmal pro Stunde (erster Lauf nach dem 1h-Schluss,
@@ -1054,6 +1139,13 @@ Deno.serve(async (req: Request) => {
     events.push(...(await zoneAlarmEvents(supabase, nowMs)));
   } catch (err) {
     console.error("Zonen-Alarme:", err instanceof Error ? err.message : String(err));
+  }
+
+  // 6c) Tagesplan: Idee ausgeloest, siehe planIdeaEvents.
+  try {
+    events.push(...(await planIdeaEvents(supabase, nowMs)));
+  } catch (err) {
+    console.error("Tagesplan-Ideen:", err instanceof Error ? err.message : String(err));
   }
 
   // 6b) Ausgeblendete Zonen in Reichweite, siehe hiddenZoneEvents.

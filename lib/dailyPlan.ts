@@ -22,6 +22,8 @@ export interface PlanZone {
 
 export interface Scenario {
   dir: Direction;
+  /** "Meine Idee" frei formuliert (Toby 04.12.2026, Ideen-Karte). */
+  idea?: string;
   /** Index in zones, als String ("" = keine gewaehlt). */
   zone: string;
   confirm: string;
@@ -29,9 +31,23 @@ export interface Scenario {
   stop: string;
   target: string;
   invalid: string;
+  /**
+   * Wann Richtung, Einstieg, Stop oder Ziel zuletzt geaendert wurden (ISO).
+   * Setzt nur der Server beim Speichern (lib/planOutcome.ts stampScenarios);
+   * ab hier wertet Nexus das Szenario an den Kursen aus.
+   */
+  setAt?: string;
 }
 
 export interface DailyPlanData {
+  /** Tagesgedanke, frei (Toby 04.12.2026), z. B. "CPI um 14:30, vorher nichts". */
+  thought: string;
+  /**
+   * Chart-Fotos des Tages (Toby 06.12.2026: 1-3 pro Tag), Pfade im privaten
+   * Storage-Bucket plan-photos ("YYYY-MM-DD/<uuid>.jpg"). Hochladen, anzeigen
+   * und loeschen nur ueber /api/daily-plan/photo.
+   */
+  photos: string[];
   events: "ja" | "nein" | null;
   block: string;
   price: string;
@@ -53,6 +69,9 @@ export interface DailyPlanData {
 export const MIN_CRV = 1.5;
 export const MAX_ZONES = 6;
 export const MAX_SCENARIOS = 4;
+export const MAX_PHOTOS = 3;
+/** Gueltiger Foto-Pfad im Bucket; alles andere verwirft normalizePlan. */
+export const PHOTO_PATH_RE = /^\d{4}-\d{2}-\d{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
 /** Minuten je Schritt: Termine, Tageschart, Zonen, Perp-Lage, Plan. */
 export const STEP_MINUTES = [2, 5, 5, 3, 5] as const;
 export const STEP_NAMES = ["Termine", "Tageschart", "Zonen", "Perp-Lage", "Plan schreiben"] as const;
@@ -68,12 +87,14 @@ export function defaultConfirm(dir: Direction): string {
 }
 
 export function newScenario(dir: Direction): Scenario {
-  return { dir, zone: "", confirm: defaultConfirm(dir), entry: "", stop: "", target: "", invalid: "" };
+  return { dir, idea: "", zone: "", confirm: defaultConfirm(dir), entry: "", stop: "", target: "", invalid: "" };
 }
 
 /** Neuer Tag: Zonen vom Vortag uebernehmen (morgens nur pruefen, nicht neu zeichnen). */
 export function emptyPlan(previousZones: PlanZone[] = []): DailyPlanData {
   return {
+    thought: "",
+    photos: [],
     events: null,
     block: "",
     price: "",
@@ -288,6 +309,7 @@ export function noTradeSuggestion(plan: DailyPlanData): string {
 export function planText(dateIso: string, plan: DailyPlanData): string {
   const lines: string[] = [];
   lines.push(`TAGESPLAN ${dateIso.split("-").reverse().join(".")}`, "");
+  if (plan.thought) lines.push(`Gedanke:    ${plan.thought}`);
   lines.push(`Termine:    ${plan.events === "ja" ? `Sperrzeit ${plan.block || "(eintragen)"}` : plan.events === "nein" ? "keine" : "—"}`);
   lines.push(`Tageschart: ${trendText(plan)}`);
   lines.push(`Perp-Lage:  ${perpVerdict(plan).text}`);
@@ -299,7 +321,8 @@ export function planText(dateIso: string, plan: DailyPlanData): string {
     const c = checkScenario(plan, sc);
     const tag = !c.ready ? "unvollständig" : c.onPlan ? `CRV ${fmt(c.crv, 1)}` : `CRV ${fmt(c.crv, 1)} → NICHT HANDELN`;
     lines.push(`${SCENARIO_LETTERS[i]} ${sc.dir === "long" ? "LONG" : "SHORT"} [${tag}]`);
-    lines.push(`  WENN Preis an ${c.zone ? zoneLabel(c.zone) : "(Zone wählen)"}`);
+    if (sc.idea) lines.push(`  IDEE ${sc.idea}`);
+    if (c.zone) lines.push(`  WENN Preis an ${zoneLabel(c.zone)}`);
     lines.push(`  UND  ${sc.confirm || "(Bestätigung)"}`);
     lines.push(`  DANN Einstieg ${fmt(num(sc.entry))}  Stop ${fmt(num(sc.stop))}  Ziel ${fmt(num(sc.target))}`);
     if (sc.invalid) lines.push(`  UNGÜLTIG wenn ${sc.invalid}`);
@@ -333,6 +356,10 @@ export function normalizePlan(raw: unknown): DailyPlanData {
   return {
     ...base,
     ...r,
+    thought: typeof r.thought === "string" ? r.thought : "",
+    photos: Array.isArray(r.photos)
+      ? r.photos.filter((p): p is string => typeof p === "string" && PHOTO_PATH_RE.test(p)).slice(0, MAX_PHOTOS)
+      : [],
     zones: Array.isArray(r.zones) ? r.zones.slice(0, MAX_ZONES) : base.zones,
     scens: Array.isArray(r.scens) ? r.scens.slice(0, MAX_SCENARIOS) : base.scens,
   };

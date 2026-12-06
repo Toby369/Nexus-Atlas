@@ -35,6 +35,8 @@ import {
   type PlanZone,
   type Scenario,
 } from "@/lib/dailyPlan";
+import { OUTCOME_LABEL, type ScenarioOutcome } from "@/lib/planOutcome";
+import PlanPhotos from "@/components/lernen/PlanPhotos";
 
 // Tagesplan: fester Morgen-Ablauf (20 Min.) mit Wenn-Dann-Plan am Ende.
 // Ein Plan pro Tag in daily_plans; Lesen per Anon-Key, Schreiben ueber
@@ -68,6 +70,18 @@ interface AutarkAlarm {
 }
 
 const ALARM_REFRESH_MS = 60_000;
+
+/** Auswertung der Ideen eines Tages an den Kursen (GET /api/daily-plan/review). */
+async function fetchOutcomes(day: string): Promise<Map<string, ScenarioOutcome>> {
+  try {
+    const res = await fetch(`/api/daily-plan/review?from=${day}&to=${day}`, { cache: "no-store" });
+    const json = await res.json();
+    const outcomes: ScenarioOutcome[] = json?.days?.[0]?.outcomes ?? [];
+    return new Map(outcomes.map((o) => [o.letter, o]));
+  } catch {
+    return new Map();
+  }
+}
 
 function zurichDay(iso: string): string {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich" }).format(new Date(iso));
@@ -225,6 +239,22 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
   // nie unter einem inzwischen gewaehlten anderen Datum.
   const planDate = useRef(date);
   const [alarms, setAlarms] = useState<AutarkAlarm[]>([]);
+  const [outcomes, setOutcomes] = useState<Map<string, ScenarioOutcome>>(new Map());
+
+  // Auswertung beim Tageswechsel und alle paar Minuten (Kerzen kommen laufend).
+  useEffect(() => {
+    let cancelled = false;
+    const load = () =>
+      fetchOutcomes(date).then((o) => {
+        if (!cancelled) setOutcomes(o);
+      });
+    load();
+    const stop = setVisibleInterval(load, 5 * ALARM_REFRESH_MS);
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, [date]);
 
   useEffect(() => {
     let cancelled = false;
@@ -307,7 +337,12 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
         });
         const json = await res.json().catch(() => ({}));
         setStatus(res.ok && json.success ? "Gespeichert." : `Nicht gespeichert: ${json.error ?? res.status}`);
-        if (res.ok) loadHistory();
+        if (res.ok) {
+          loadHistory();
+          fetchOutcomes(d).then((o) => {
+            if (planDate.current === d) setOutcomes(o);
+          });
+        }
       } catch {
         setStatus("Nicht gespeichert: keine Verbindung.");
       }
@@ -383,9 +418,10 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
     <div className="rounded-lg border border-border bg-surface p-3 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-xs font-medium text-text">Tagesplan · jeden Morgen, 20 Minuten</p>
+          <p className="text-xs font-medium text-text">Tagesplan · jeden Morgen, 3–5 Minuten</p>
           <p className="text-[11px] text-text-faint">
-            Fünf Schritte, am Ende ein Wenn-Dann-Plan mit Alarmen. Danach Chart zu, zurück nur bei Alarm.
+            Ideen mit Einstieg, Stop und Ziel. Für Tage mit mehr Zeit: die fünf Schritte unter „Ausführlich“. Danach Chart zu,
+            zurück nur bei Alarm.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -397,43 +433,100 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
             className={inputCls}
             aria-label="Datum"
           />
-          <button
-            type="button"
-            onClick={() => {
-              setStartedAt(Date.now());
-              setNow(Date.now());
-            }}
-            className="text-[11px] px-2 py-1 rounded border border-accent/40 text-accent"
-          >
-            {startedAt === null ? "20-Min-Ablauf starten" : "Neu starten"}
-          </button>
         </div>
-      </div>
-
-      <div className="space-y-1" aria-live="polite">
-        <div className="grid gap-1" style={{ gridTemplateColumns: STEP_MINUTES.map((m) => `${m}fr`).join(" ") }}>
-          {STEP_MINUTES.map((_, i) => (
-            <span
-              key={i}
-              className={`h-1.5 rounded ${
-                startedAt === null ? "bg-border" : step === null || i < activeStep ? "bg-accent" : i === activeStep ? "bg-accent/50" : "bg-border"
-              }`}
-            />
-          ))}
-        </div>
-        <p className="text-[11px] text-text-muted">
-          {startedAt === null
-            ? "Ablauf noch nicht gestartet."
-            : step === null
-            ? "20 Minuten um. Alarme setzen, Chart zu."
-            : `Schritt ${step!.index + 1}: ${STEP_NAMES[step!.index]} · noch ${Math.floor(step!.leftMinutes)}:${String(
-                Math.floor((step!.leftMinutes % 1) * 60)
-              ).padStart(2, "0")} Min.`}
-        </p>
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="space-y-3 min-w-0">
+          <section className="rounded-md border border-accent/40 bg-surface-raised p-3 space-y-2.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-sm font-medium text-text">Plan schreiben</p>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-text-faint">3–5 Min</span>
+            </div>
+            <PlanPhotos date={date} photos={plan.photos} onChange={(photos) => update({ photos })} />
+            <Q label="Tagesgedanke (frei)">
+              <textarea
+                id="dp-thought"
+                value={plan.thought}
+                onChange={(e) => update({ thought: e.target.value })}
+                placeholder="z. B. CPI um 14:30, vorher nichts"
+                className={`${inputCls} w-full min-h-[2.5rem]`}
+              />
+            </Q>
+            <p className="text-[11px] text-text-faint">
+              Eine Idee kommt auf den Plan, wenn das Chance-Risiko mindestens 1,5 ist. Ab dem Speichern prüft Nexus sie an den Kursen:
+              Einstieg berührt, dann Ziel oder Stop zuerst.
+            </p>
+            {plan.scens.map((sc, i) => (
+              <ScenarioEditor
+                key={i}
+                letter={SCENARIO_LETTERS[i]}
+                plan={plan}
+                sc={sc}
+                index={i}
+                outcome={outcomes.get(SCENARIO_LETTERS[i]) ?? null}
+                onChange={(patch) => updateScen(i, patch)}
+                onRemove={() => update({ scens: plan.scens.filter((_, j) => j !== i) })}
+              />
+            ))}
+            <button
+              type="button"
+              disabled={plan.scens.length >= MAX_SCENARIOS}
+              onClick={() => update({ scens: [...plan.scens, newScenario("long")] })}
+              className="text-[11px] px-2 py-0.5 rounded border border-border text-text-muted disabled:opacity-40"
+            >
+              + Idee
+            </button>
+            <Q label="Wo machst du heute nichts?">
+              <input
+                id="dp-notrade"
+                value={plan.notrade}
+                onChange={(e) => update({ notrade: e.target.value })}
+                placeholder={noTradeSuggestion(plan) || "z. B. zwischen 79'600 und 81'000"}
+                className={`${inputCls} w-full`}
+              />
+            </Q>
+          </section>
+
+          <details className="rounded-md border border-border bg-surface-raised p-3 group">
+            <summary className="cursor-pointer text-sm font-medium text-text">
+              Ausführlich: Termine, Tageschart, Zonen, Perp-Lage
+            </summary>
+            <div className="space-y-3 pt-3">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartedAt(Date.now());
+                    setNow(Date.now());
+                  }}
+                  className="text-[11px] px-2 py-1 rounded border border-accent/40 text-accent"
+                >
+                  {startedAt === null ? "20-Min-Ablauf starten" : "Neu starten"}
+                </button>
+              </div>
+              <div className="space-y-1" aria-live="polite">
+                <div className="grid gap-1" style={{ gridTemplateColumns: STEP_MINUTES.map((m) => `${m}fr`).join(" ") }}>
+                  {STEP_MINUTES.map((_, i) => (
+                    <span
+                      key={i}
+                      className={`h-1.5 rounded ${
+                        startedAt === null ? "bg-border" : step === null || i < activeStep ? "bg-accent" : i === activeStep ? "bg-accent/50" : "bg-border"
+                      }`}
+                    />
+                  ))}
+                </div>
+                <p className="text-[11px] text-text-muted">
+                  {startedAt === null
+                    ? "Ablauf noch nicht gestartet."
+                    : step === null
+                    ? "20 Minuten um. Alarme setzen, Chart zu."
+                    : `Schritt ${step!.index + 1}: ${STEP_NAMES[step!.index]} · noch ${Math.floor(step!.leftMinutes)}:${String(
+                        Math.floor((step!.leftMinutes % 1) * 60)
+                      ).padStart(2, "0")} Min.`}
+                </p>
+              </div>
+
           <Step n={1} title="Termine (Wirtschaftskalender)" minutes={2} active={activeStep === 0}>
             <Q label="Gibt es heute wichtige Termine (CPI, FOMC, Arbeitsmarkt, Fed-Reden)?">
               <Seg label="Termine" value={plan.events} onChange={(v) => update({ events: v })} options={[{ v: "nein", label: "Nein" }, { v: "ja", label: "Ja" }]} />
@@ -594,46 +687,15 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
             </div>
           </Step>
 
-          <Step n={5} title="Plan schreiben" minutes={5} active={activeStep === 4}>
-            <p className="text-[11px] text-text-faint">
-              Ein Szenario kommt nur auf den Plan, wenn das Chance-Risiko mindestens 1,5 ist. Ziel ist immer die nächste Zone.
-            </p>
-            {plan.scens.map((sc, i) => (
-              <ScenarioEditor
-                key={i}
-                letter={SCENARIO_LETTERS[i]}
-                plan={plan}
-                sc={sc}
-                index={i}
-                onChange={(patch) => updateScen(i, patch)}
-                onRemove={() => update({ scens: plan.scens.filter((_, j) => j !== i) })}
-              />
-            ))}
-            <button
-              type="button"
-              disabled={plan.scens.length >= MAX_SCENARIOS}
-              onClick={() => update({ scens: [...plan.scens, newScenario("long")] })}
-              className="text-[11px] px-2 py-0.5 rounded border border-border text-text-muted disabled:opacity-40"
-            >
-              + Szenario
-            </button>
-            <Q label="Wo machst du heute nichts?">
-              <input
-                id="dp-notrade"
-                value={plan.notrade}
-                onChange={(e) => update({ notrade: e.target.value })}
-                placeholder={noTradeSuggestion(plan) || "z. B. zwischen 79'600 und 81'000"}
-                className={`${inputCls} w-full`}
-              />
-            </Q>
-          </Step>
+            </div>
+          </details>
 
           <section className="rounded-md border border-border bg-surface-raised p-3 space-y-2.5">
             <div className="flex items-baseline justify-between gap-2">
               <p className="text-sm font-medium text-text">Abends: Rückblick</p>
               <span className="text-[10px] uppercase tracking-[0.12em] text-text-faint">5 Min</span>
             </div>
-            <Q label="Ist eines deiner Szenarien eingetreten?">
+            <Q label="Ist eine deiner Ideen eingetreten?">
               <Seg
                 label="Eingetreten"
                 value={plan.happened}
@@ -732,6 +794,7 @@ function ScenarioEditor({
   plan,
   sc,
   index,
+  outcome,
   onChange,
   onRemove,
 }: {
@@ -739,6 +802,7 @@ function ScenarioEditor({
   plan: DailyPlanData;
   sc: Scenario;
   index: number;
+  outcome: ScenarioOutcome | null;
   onChange: (patch: Partial<Scenario>) => void;
   onRemove: () => void;
 }) {
@@ -752,7 +816,7 @@ function ScenarioEditor({
     <div className="rounded-md border border-border bg-surface p-2.5 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-text">Szenario {letter}</span>
+          <span className="text-sm font-medium text-text">Idee {letter}</span>
           <Seg label={`Richtung ${letter}`} value={sc.dir} onChange={(v) => v && setDir(v)} options={[{ v: "long", label: "Long" }, { v: "short", label: "Short" }]} />
         </div>
         <div className="flex items-center gap-2">
@@ -765,12 +829,41 @@ function ScenarioEditor({
               kommt nicht auf den Plan · CRV {fmt(c.crv, 1)}
             </span>
           )}
-          <button type="button" onClick={onRemove} className="text-[11px] px-2 py-0.5 rounded border border-border text-text-faint" aria-label={`Szenario ${letter} löschen`}>
+          <button type="button" onClick={onRemove} className="text-[11px] px-2 py-0.5 rounded border border-border text-text-faint" aria-label={`Idee ${letter} löschen`}>
             ✕
           </button>
         </div>
       </div>
-      <Q label="An welcher Zone?">
+      <Q label="Meine Idee (frei)">
+        <textarea
+          id={`dp-sc-idea-${index}`}
+          value={sc.idea ?? ""}
+          onChange={(e) => onChange({ idea: e.target.value })}
+          placeholder="z. B. 79'500 hält als Boden, Funding negativ, Shorts zu voll → Squeeze bis zur Range-Oberkante"
+          className={`${inputCls} w-full min-h-[3rem]`}
+        />
+      </Q>
+      <div className="grid grid-cols-3 gap-2">
+        {(
+          [
+            ["entry", "Einstieg"],
+            ["stop", "Stop"],
+            ["target", "Ziel"],
+          ] as const
+        ).map(([k, label]) => (
+          <label key={k} htmlFor={`dp-sc-${k}-${index}`} className="space-y-1 block min-w-0">
+            <span className="text-[11px] text-text-faint">{label}</span>
+            <input id={`dp-sc-${k}-${index}`} inputMode="decimal" value={sc[k]} onChange={(e) => onChange({ [k]: e.target.value })} className={`${inputCls} font-mono w-full`} />
+          </label>
+        ))}
+      </div>
+      {outcome && outcome.state !== "unrated" && (
+        <p className={`text-[11px] ${outcome.state === "target" ? "text-up" : outcome.state === "stop" ? "text-down" : "text-text-muted"}`}>
+          Prüfung an den Kursen: {OUTCOME_LABEL[outcome.state]}
+          {typeof outcome.r === "number" ? ` · ${outcome.r > 0 ? "+" : ""}${fmt(outcome.r, 1)} R` : ""}
+        </p>
+      )}
+      <Q label="An welcher Zone? (optional)">
         <select id={`dp-sc-zone-${index}`} value={sc.zone} onChange={(e) => onChange({ zone: e.target.value })} className={`${inputCls} w-full`}>
           <option value="">Zone wählen</option>
           {zones.map((z) => (
@@ -780,24 +873,10 @@ function ScenarioEditor({
           ))}
         </select>
       </Q>
-      <Q label="Was muss dort passieren, bevor du einsteigst?">
+      <Q label="Bestätigung (optional)">
         <input id={`dp-sc-confirm-${index}`} value={sc.confirm} onChange={(e) => onChange({ confirm: e.target.value })} className={`${inputCls} w-full`} />
       </Q>
-      <div className="grid grid-cols-3 gap-2">
-        {(
-          [
-            ["entry", "Einstieg"],
-            ["stop", "Stop"],
-            ["target", "Ziel (nächste Zone)"],
-          ] as const
-        ).map(([k, label]) => (
-          <label key={k} htmlFor={`dp-sc-${k}-${index}`} className="space-y-1 block min-w-0">
-            <span className="text-[11px] text-text-faint">{label}</span>
-            <input id={`dp-sc-${k}-${index}`} inputMode="decimal" value={sc[k]} onChange={(e) => onChange({ [k]: e.target.value })} className={`${inputCls} font-mono w-full`} />
-          </label>
-        ))}
-      </div>
-      <Q label="Wann ist das Szenario ungültig?">
+      <Q label="Wann ist die Idee ungültig? (optional)">
         <input id={`dp-sc-invalid-${index}`} value={sc.invalid} onChange={(e) => onChange({ invalid: e.target.value })} placeholder="z. B. 4H-Schluss über 81'300" className={`${inputCls} w-full`} />
       </Q>
       {c.ready && (

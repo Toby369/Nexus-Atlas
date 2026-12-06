@@ -158,3 +158,12 @@ describe("scenariosForAlarm", () => {
     expect(scenariosForAlarm(plan, null)).toEqual([]);
   });
 });
+
+describe("normalizePlan: Fotos", () => {
+  it("behaelt nur gueltige Pfade, hoechstens drei", () => {
+    const ok = (n: number) => `2026-12-06/1111111${n}-2222-3333-4444-555555555555.jpg`;
+    const p = normalizePlan({ photos: [ok(1), "../x.jpg", 5, ok(2), ok(3), ok(4)] });
+    expect(p.photos).toEqual([ok(1), ok(2), ok(3)]);
+    expect(normalizePlan({}).photos).toEqual([]);
+  });
+});
