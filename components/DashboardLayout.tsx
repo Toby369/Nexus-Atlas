@@ -256,7 +256,7 @@ export default function DashboardLayout({
           <SortableContext items={compactIds} strategy={rectSortingStrategy}>
             <div className="flex flex-wrap items-start gap-4">
               {compactIds.map((id, idx) => (
-                <div key={id} style={{ flex: "1 1 220px" }}>
+                <div key={id} className="min-w-0" style={{ flex: "1 1 220px" }}>
                   <SortableTile {...tileProps(id, idx, compactIds, true)}>{tiles[id]}</SortableTile>
                 </div>
               ))}
@@ -344,7 +344,9 @@ function SortableTile({
   };
 
   return (
-    <div ref={setNodeRef} style={style}>
+    // min-w-0 (06.12.2026): sonst darf ein breiter Inhalt (Orderbuch-Waende)
+    // die Grid-Spalte und damit die Seite am Handy ueber 400 px dehnen.
+    <div ref={setNodeRef} style={style} className="min-w-0">
       <div className="flex items-center gap-1 max-sm:gap-0.5 mb-1.5">
         <button
           type="button"
