@@ -12,6 +12,13 @@ function ev(title: string, event_time: string, impact: "High" | "Medium" = "High
 }
 
 describe("usEventInfo", () => {
+  it("Fed-Tag: vier Zeilen mit eigenen Namen", () => {
+    expect(usEventInfo("Federal Funds Rate").de).toBe("Fed-Zinsentscheid");
+    expect(usEventInfo("FOMC Statement").de).toBe("Fed-Erklärung");
+    expect(usEventInfo("FOMC Economic Projections").de).toBe("Fed-Prognosen (Dot Plot)");
+    expect(usEventInfo("FOMC Press Conference").de).toBe("Pressekonferenz der Fed");
+    expect(usEventInfo("FOMC Meeting Minutes").de).toBe("FOMC-Protokoll");
+  });
   it("ordnet Core PCE vor dem allgemeinen PCE/CPI-Muster ein", () => {
     expect(usEventInfo("Core PCE Price Index m/m").de).toBe("PCE-Kernrate (Preisindex), Monat");
   });

@@ -146,8 +146,41 @@ const RULES: { test: RegExp; info: UsEventInfo }[] = [
       rule: "Tonfall zählt",
     },
   },
+  // 06.12.2026: Der Feed fuehrt den Fed-Tag als vier Zeilen (Zinssatz,
+  // Statement, Projections, Pressekonferenz). Vorher hiessen drei davon
+  // "Fed-Zinsentscheid" -- das sah wie ein Fehler aus.
   {
-    test: /Federal Funds Rate|FOMC (Statement|Press)|Interest Rate/i,
+    test: /FOMC Statement/i,
+    info: {
+      de: "Fed-Erklärung",
+      what: "Die schriftliche Begründung zum Zinsentscheid, zeitgleich veröffentlicht. Geänderte Formulierungen zeigen, wohin die Fed als Nächstes will.",
+      bullish: "Taubenhafter Ton: Hinweise auf Senkungen oder Sorgen um die Konjunktur.",
+      bearish: "Falkenhafter Ton: Inflation im Fokus, Zinsen länger hoch.",
+      rule: "Tonfall zählt",
+    },
+  },
+  {
+    test: /FOMC Economic Projections/i,
+    info: {
+      de: "Fed-Prognosen (Dot Plot)",
+      what: "Vierteljährliche Prognosen der Fed-Mitglieder zu Zinsen, Inflation und Wachstum. Der Dot Plot zeigt, wie viele Zinsschritte sie erwarten.",
+      bullish: "Mehr oder frühere Zinssenkungen als bisher erwartet.",
+      bearish: "Weniger Senkungen oder höhere Zinspfade als bisher erwartet.",
+      rule: "Zinspfad zählt",
+    },
+  },
+  {
+    test: /FOMC Press Conference/i,
+    info: {
+      de: "Pressekonferenz der Fed",
+      what: "Der Fed-Chef erklärt den Entscheid und beantwortet Fragen, 30 Minuten danach. Hier entstehen oft die grössten Ausschläge des Abends.",
+      bullish: "Taubenhafte Antworten, Offenheit für Senkungen.",
+      bearish: "Falkenhafte Antworten, Warnung vor Inflation.",
+      rule: "Tonfall zählt",
+    },
+  },
+  {
+    test: /Federal Funds Rate|Interest Rate/i,
     info: {
       de: "Fed-Zinsentscheid",
       what: "Der Leitzins der US-Notenbank und die Aussagen dazu. Überraschungen und der Ausblick auf weitere Schritte bewegen Risikoassets oft stärker als andere Einzeltermine.",
