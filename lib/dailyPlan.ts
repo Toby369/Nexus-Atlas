@@ -22,6 +22,8 @@ export interface PlanZone {
 
 export interface Scenario {
   dir: Direction;
+  /** "Meine Idee" frei formuliert (Toby 04.12.2026, Ideen-Karte). */
+  idea?: string;
   /** Index in zones, als String ("" = keine gewaehlt). */
   zone: string;
   confirm: string;
@@ -38,6 +40,8 @@ export interface Scenario {
 }
 
 export interface DailyPlanData {
+  /** Tagesgedanke, frei (Toby 04.12.2026), z. B. "CPI um 14:30, vorher nichts". */
+  thought: string;
   events: "ja" | "nein" | null;
   block: string;
   price: string;
@@ -74,12 +78,13 @@ export function defaultConfirm(dir: Direction): string {
 }
 
 export function newScenario(dir: Direction): Scenario {
-  return { dir, zone: "", confirm: defaultConfirm(dir), entry: "", stop: "", target: "", invalid: "" };
+  return { dir, idea: "", zone: "", confirm: defaultConfirm(dir), entry: "", stop: "", target: "", invalid: "" };
 }
 
 /** Neuer Tag: Zonen vom Vortag uebernehmen (morgens nur pruefen, nicht neu zeichnen). */
 export function emptyPlan(previousZones: PlanZone[] = []): DailyPlanData {
   return {
+    thought: "",
     events: null,
     block: "",
     price: "",
@@ -294,6 +299,7 @@ export function noTradeSuggestion(plan: DailyPlanData): string {
 export function planText(dateIso: string, plan: DailyPlanData): string {
   const lines: string[] = [];
   lines.push(`TAGESPLAN ${dateIso.split("-").reverse().join(".")}`, "");
+  if (plan.thought) lines.push(`Gedanke:    ${plan.thought}`);
   lines.push(`Termine:    ${plan.events === "ja" ? `Sperrzeit ${plan.block || "(eintragen)"}` : plan.events === "nein" ? "keine" : "—"}`);
   lines.push(`Tageschart: ${trendText(plan)}`);
   lines.push(`Perp-Lage:  ${perpVerdict(plan).text}`);
@@ -305,7 +311,8 @@ export function planText(dateIso: string, plan: DailyPlanData): string {
     const c = checkScenario(plan, sc);
     const tag = !c.ready ? "unvollständig" : c.onPlan ? `CRV ${fmt(c.crv, 1)}` : `CRV ${fmt(c.crv, 1)} → NICHT HANDELN`;
     lines.push(`${SCENARIO_LETTERS[i]} ${sc.dir === "long" ? "LONG" : "SHORT"} [${tag}]`);
-    lines.push(`  WENN Preis an ${c.zone ? zoneLabel(c.zone) : "(Zone wählen)"}`);
+    if (sc.idea) lines.push(`  IDEE ${sc.idea}`);
+    if (c.zone) lines.push(`  WENN Preis an ${zoneLabel(c.zone)}`);
     lines.push(`  UND  ${sc.confirm || "(Bestätigung)"}`);
     lines.push(`  DANN Einstieg ${fmt(num(sc.entry))}  Stop ${fmt(num(sc.stop))}  Ziel ${fmt(num(sc.target))}`);
     if (sc.invalid) lines.push(`  UNGÜLTIG wenn ${sc.invalid}`);
@@ -339,6 +346,7 @@ export function normalizePlan(raw: unknown): DailyPlanData {
   return {
     ...base,
     ...r,
+    thought: typeof r.thought === "string" ? r.thought : "",
     zones: Array.isArray(r.zones) ? r.zones.slice(0, MAX_ZONES) : base.zones,
     scens: Array.isArray(r.scens) ? r.scens.slice(0, MAX_SCENARIOS) : base.scens,
   };
