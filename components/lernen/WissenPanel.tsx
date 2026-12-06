@@ -14,6 +14,7 @@ import GrundlagenPanel from "@/components/lernen/GrundlagenPanel";
 import PositionSizeCalculator from "@/components/lernen/grundlagen/PositionSizeCalculator";
 import TradeDecider from "@/components/lernen/TradeDecider";
 import DailyPlan from "@/components/lernen/DailyPlan";
+import TrendRuleCard from "@/components/lernen/TrendRuleCard";
 
 // --- Wissen (Grundlagen/Welz/Salomon/Mein System/Orderflow) ---------------
 // Nachschlage-Sektion aus knowledge_base (statischer Text, siehe
@@ -413,6 +414,7 @@ export default function WissenPanel({
       {module === "mein_system" && (
         <div className="space-y-3">
           <MeinSystemLiveValues data={meinSystemData} />
+          <TrendRuleCard />
           <DailyPlan live={{ price: meinSystemData.closePrice, fundingRatePct: meinSystemData.fundingRatePct }} />
           <TradeDecider
             live={{ price: meinSystemData.closePrice, fundingPct: meinSystemData.fundingRatePct }}
