@@ -23,7 +23,9 @@ export const DASHBOARD_TABS: DashboardTabMeta[] = [
   // Fragen, "Trade" nach hinten, "Markt" und "Termine" aufgeloest -- ihre
   // Kacheln stecken als Details in "Lage" und bleiben im Archiv. Geloescht
   // wird nichts.
-  { id: "lage", label: "Lage", tileIds: ["lage"], fixed: true },
+  // 07.12.2026 (Toby): Tagesplan und Hintergrund (Scores, Marktphase,
+  // Trend-Regel, KI-Bericht) wieder vorne, direkt unter der Lage.
+  { id: "lage", label: "Lage", tileIds: ["lage", "tagesplan", "hintergrund"], fixed: true },
   // 22.11.2026 (Toby): Setup-Rechner ersetzt hier den Regelcheck; der alte
   // Regelcheck bleibt im Archiv.
   { id: "trade", label: "Trade", tileIds: ["zones", "setup", "veto"], fixed: true },
@@ -38,7 +40,6 @@ export const DASHBOARD_TABS: DashboardTabMeta[] = [
       "funding-rate",
       "economic-calendar",
       "news-risk",
-      "lage-hintergrund",
       "regime-matrix",
       "divergence-radar",
       "volatility",

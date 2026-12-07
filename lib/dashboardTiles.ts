@@ -31,15 +31,8 @@ export interface DashboardTileMeta {
 }
 
 export const DASHBOARD_TILES: DashboardTileMeta[] = [
-  // 22.10.2026 (Toby): Gesamteinschaetzung, Scores, MTF und KI-Bericht aus dem
-  // Lagebild hierher verschoben (HeroHeader variant="hintergrund").
-  {
-    id: "lage-hintergrund",
-    title: "Hintergrund: Scores & KI-Bericht",
-    fullWidth: true,
-    quellen: ["market_state", "regime_matrix", "briefing"],
-    herkunft: [...FUTURES_QUELLEN, Q.nexus, Q.ki],
-  },
+  // Die Hintergrund-Kachel (Scores, Marktphase, Trend-Regel, KI-Bericht) steht
+  // seit 07.12.2026 fest im Reiter Lage (lib/dashboardTabs.ts), nicht mehr hier.
   // 11.11.2026: Lage-Chart (Prototyp) -- Preis, Lage-Verlauf, Fluss und
   // Positionierung auf einer Zeitachse, siehe components/LageChartCard.tsx.
   {

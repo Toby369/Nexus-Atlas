@@ -95,7 +95,7 @@ export default function TrendRuleCard() {
             ) : data.now.allowed === "short" ? (
               <span className="text-down">Jetzt erlaubt: nur Short</span>
             ) : (
-              <span className="text-accent">Jetzt kein Trade: 1h und 4h zeigen nicht in dieselbe Richtung</span>
+              <span className="text-warn">Jetzt kein Trade: 1h und 4h zeigen nicht in dieselbe Richtung</span>
             )}
           </div>
           <div className="text-[11px] text-text-faint">Trend: Schluss über EMA50 über EMA200 (steigend) oder umgekehrt, letzte abgeschlossene Kerze.</div>
@@ -169,8 +169,8 @@ export default function TrendRuleCard() {
                   <li key={t.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-text-muted">
                     <span className="text-text-faint">{dateCh(t.entryTime)}</span>
                     <span className={t.side === "long" ? "text-up" : "text-down"}>{t.side === "long" ? "Long" : "Short"}</span>
-                    <span className={t.withTrend ? "text-up" : "text-accent"}>{t.withTrend ? "mit Trend" : "gegen/ohne Trend"}</span>
-                    <span className={t.hasStop ? "text-up" : "text-accent"}>{t.hasStop ? "Stop" : "kein Stop"}</span>
+                    <span className={t.withTrend ? "text-up" : "text-warn"}>{t.withTrend ? "mit Trend" : "gegen/ohne Trend"}</span>
+                    <span className={t.hasStop ? "text-up" : "text-warn"}>{t.hasStop ? "Stop" : "kein Stop"}</span>
                     {t.netPnl !== null && <span className={`ml-auto ${t.netPnl >= 0 ? "text-up" : "text-down"}`}>{usd(t.netPnl)}</span>}
                   </li>
                 ))}
