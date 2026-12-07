@@ -77,6 +77,8 @@ import {
   riskFactorLabel,
 } from "@/lib/marketStateFactors";
 import { setVisibleInterval } from "@/lib/visibleInterval";
+import { fetchRegimeMatrix } from "@/lib/regimeTimeframe";
+import { TREND_RULE_START, type Side, type Trend } from "@/lib/trendRule";
 
 const CUMULATIVE_ETF_DAYS = 5;
 
@@ -130,6 +132,20 @@ const MARKET_STATE_REFRESH_MS = 60_000;
 // Regime-Matrix-Kachel nie unterschiedliche Werte zeigen.
 const REGIME_REFRESH_MS = 5 * 60_000;
 
+// Marktphase der hoeheren Zeitrahmen (vorberechnet in market_state_latest,
+// Cron alle 15 Min) -- gleicher Takt reicht.
+const HIGHER_REGIME_REFRESH_MS = 15 * 60_000;
+// Trend-Regel (lib/trendRule.ts) aendert sich hoechstens mit dem 1h-Schluss.
+const TREND_RULE_REFRESH_MS = 5 * 60_000;
+
+const TREND_TONE: Record<Trend, string> = { steigend: "text-up", fallend: "text-down", unklar: "text-text-faint" };
+
+interface TrendRuleNow {
+  trend1h: Trend;
+  trend4h: Trend;
+  allowed: Side | null;
+}
+
 const STATE_LABELS: Record<string, string> = {
   BULLISH: "Bullish",
   BEARISH: "Bearish",
@@ -156,6 +172,8 @@ async function fetchLatestRegime(): Promise<MarketRegime | null> {
   const { data, error } = await supabase
     .from("market_state_matrix")
     .select("regime")
+    .eq("symbol", "BTCUSDT")
+    .eq("interval", "1h")
     .order("timestamp_utc", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -223,6 +241,8 @@ export default function HeroHeader({
   const [mtfDots, setMtfDots] = useState(initialMtfDots);
   const [priceReferences, setPriceReferences] = useState(initialPriceReferences);
   const [expandedRiskFactor, setExpandedRiskFactor] = useState<string | null>(null);
+  const [higherRegimes, setHigherRegimes] = useState<{ label: string; regime: MarketRegime | null }[]>([]);
+  const [trendRule, setTrendRule] = useState<TrendRuleNow | null>(null);
   const { bundle, fetchedSinceIso, fetchedAtMs } = useDashboardPoll();
   const { latest: latestSnapshot } = useLivePriceData();
 
@@ -250,6 +270,40 @@ export default function HeroHeader({
     const stopPolling = setVisibleInterval(async () => {
       setMtfDots(await fetchMtfDots());
     }, MARKET_STATE_REFRESH_MS);
+    return () => stopPolling();
+  }, [isLage]);
+
+  // 07.12.2026 (Toby: Kachel wieder nach vorne, ausbauen): Marktphase auch
+  // fuer 4H und 1D, nicht nur 1H.
+  useEffect(() => {
+    if (isLage) return;
+    const load = async () => {
+      const [h4, d1] = await Promise.all([fetchRegimeMatrix("4h"), fetchRegimeMatrix("1d")]);
+      setHigherRegimes([
+        { label: "4H", regime: h4.data?.regime ?? null },
+        { label: "1D", regime: d1.data?.regime ?? null },
+      ]);
+    };
+    load();
+    const stopPolling = setVisibleInterval(load, HIGHER_REGIME_REFRESH_MS);
+    return () => stopPolling();
+  }, [isLage]);
+
+  // Trend-Regel (Toby 06.12.2026): welche Seite ist jetzt erlaubt? Gleiche
+  // Quelle wie die Karte unter Lernen › Mein System.
+  useEffect(() => {
+    if (isLage) return;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/trend-rule", { cache: "no-store" });
+        const json = await res.json();
+        if (json.success && json.now) setTrendRule(json.now as TrendRuleNow);
+      } catch {
+        // Anzeige bleibt beim letzten Stand.
+      }
+    };
+    load();
+    const stopPolling = setVisibleInterval(load, TREND_RULE_REFRESH_MS);
     return () => stopPolling();
   }, [isLage]);
 
@@ -499,9 +553,10 @@ export default function HeroHeader({
 
   return (
     <section className="rounded-lg border border-border bg-surface-raised p-5">
-      <details className="group">
+      {/* 07.12.2026 (Toby): wieder vorne im Reiter Lage, offen statt zugeklappt. */}
+      <details className="group" open>
         <summary className="text-sm text-text-muted hover:text-text cursor-pointer select-none">
-          Hintergrund: Gesamteinschätzung, Marktphase, MTF, KI-Bericht
+          Hintergrund: Gesamteinschätzung, Marktphase, Trend-Regel, KI-Bericht
         </summary>
         <div className="pt-3 space-y-4">
       <div className="space-y-1">
@@ -510,7 +565,7 @@ export default function HeroHeader({
             <PanelInfo title="Gesamteinschätzung" content={marketStateInfo} />
           </span>
           <div className="flex items-baseline gap-3 flex-wrap">
-            <p className={`text-3xl sm:text-4xl font-bold ${badgeColor}`}>
+            <p className={`text-3xl sm:text-4xl font-bold ${mtfConflict ? "text-warn" : badgeColor}`}>
               {suppressed ? "Unklar" : displayLabel}
             </p>
             <p className="text-xs text-text-faint">
@@ -551,14 +606,43 @@ export default function HeroHeader({
         </div>
         <div className="rounded-md border border-border bg-surface p-3 space-y-1">
           <p className="text-[11px] uppercase tracking-[0.12em] text-text-faint">Marktphase</p>
-          <p className="text-base font-semibold text-text">{regimeLabelText}</p>
+          <p className="text-base font-semibold text-text">
+            <span className="text-xs font-normal text-text-faint">1H </span>
+            {regimeLabelText}
+          </p>
           {regime !== null && !regimeSuppressed && (
             <p className="text-xs text-text-faint line-clamp-2" title={regimeDescription(regime)}>
               {regimeDescription(regime)}
             </p>
           )}
+          {higherRegimes.map(({ label, regime: r }) => (
+            <p key={label} className="text-xs text-text-muted" title={r ? regimeDescription(r) : undefined}>
+              <span className="text-text-faint">{label} </span>
+              {r ? regimeLabel(r) : "—"}
+            </p>
+          ))}
         </div>
       </div>
+
+      {trendRule && (
+        <div className="rounded-md border border-border bg-surface p-3 space-y-1">
+          <p className="text-[11px] uppercase tracking-[0.12em] text-text-faint">Trend-Regel (dein Test seit {TREND_RULE_START.split("-").reverse().join(".")})</p>
+          <p className="text-sm font-medium">
+            {trendRule.allowed === "long" ? (
+              <span className="text-up">Jetzt erlaubt: nur Long</span>
+            ) : trendRule.allowed === "short" ? (
+              <span className="text-down">Jetzt erlaubt: nur Short</span>
+            ) : (
+              <span className="text-warn">Jetzt kein Trade: 1H und 4H zeigen nicht in dieselbe Richtung</span>
+            )}
+          </p>
+          <p className="text-xs text-text-faint">
+            1H <span className={TREND_TONE[trendRule.trend1h]}>{trendRule.trend1h}</span> · 4H{" "}
+            <span className={TREND_TONE[trendRule.trend4h]}>{trendRule.trend4h}</span> · Schluss über EMA50 über EMA200
+            (steigend) oder umgekehrt. Checkliste und Zähler unter Lernen › Wissen › Mein System.
+          </p>
+        </div>
+      )}
 
       {/* KI-Einordnung: Fazit des System-Briefings mit Zeitstempel. Ab
           NARRATIVE_AUTO_REFRESH_HOURS wird automatisch EIN neuer Snapshot

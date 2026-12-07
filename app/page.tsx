@@ -70,6 +70,9 @@ import DashboardTabNav from "@/components/DashboardTabNav";
 import LageCard from "@/components/LageCard";
 import DashboardPollProvider from "@/components/DashboardPollProvider";
 import HeroHeader from "@/components/HeroHeader";
+import DailyPlan from "@/components/lernen/DailyPlan";
+import Quellenhinweis from "@/components/basis/Quellenhinweis";
+import { FUTURES_QUELLEN, Q } from "@/lib/quellen";
 import { AppFooter, AppHeader } from "@/components/AppHeader";
 import RefreshButton from "@/components/RefreshButton";
 
@@ -666,6 +669,14 @@ export default async function Home({
   };
 
   // Lage oben und Hintergrund-Kachel im Reiter Marktkontext teilen dieselben Daten.
+  // Live-Vorschlaege im Tagesplan (Preis, Funding), wie unter Lernen › Mein System.
+  const fundingBasis = marketState?.factors?.funding?.basis as Record<string, unknown> | undefined;
+  const trendBasis = marketState?.factors?.trend_regime?.basis as Record<string, unknown> | undefined;
+  const dailyPlanLive = {
+    price: typeof trendBasis?.close_price === "number" ? trendBasis.close_price : null,
+    fundingRatePct: typeof fundingBasis?.avg_current_rate === "number" ? fundingBasis.avg_current_rate * 100 : null,
+  };
+
   const heroProps = {
     initialState: marketState,
     initialRegime: marketStateMatrix?.regime ?? null,
@@ -767,7 +778,14 @@ export default async function Home({
                     ),
                     setup: <SetupCard {...tradeStepProps} />,
                     veto: <VetoCard {...tradeStepProps} />,
-                    "lage-hintergrund": <HeroHeader {...heroProps} variant="hintergrund" />,
+                    // 07.12.2026 (Toby): Tagesplan und Hintergrund wieder vorne im Reiter Lage.
+                    tagesplan: <DailyPlan live={dailyPlanLive} />,
+                    hintergrund: (
+                      <div>
+                        <HeroHeader {...heroProps} variant="hintergrund" />
+                        <Quellenhinweis quellen={[...FUTURES_QUELLEN, Q.nexus, Q.ki]} className="mt-1.5 px-1" />
+                      </div>
+                    ),
                     "market-context": <MarketContextCard timeframe={timeframe} />,
                     "regime-matrix": (
                       <RegimeMatrixCard
