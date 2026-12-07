@@ -7,14 +7,16 @@
 // - ausgeloest = Long: Tief <= Einstieg, Short: Hoch >= Einstieg, in einer
 //   abgeschlossenen 15m-Kerze ab setAt und vor Tagesende (Zuercher Zeit).
 //
-// Ruhezeit 23-6 Uhr wie bei den Setup-Pushes: nachts kein Push, was nachts
-// ausgeloest hat, kommt um 6 Uhr (hoechstens LATE_HOURS alt).
+// Ruhezeit (Toby 07.12.2026): vorlaeufig AUS, Pushes kommen rund um die Uhr.
+// Wieder einschalten mit PLAN_QUIET_ENABLED = true, dann 23-4 Uhr: nachts kein
+// Push, was nachts ausgeloest hat, kommt um 4 Uhr (hoechstens LATE_HOURS alt).
 //
 // Reines Modul ohne Imports: laeuft in der Edge Function (Deno) und in Vitest.
 
 export const PLAN_MIN_CRV = 1.5;
+export const PLAN_QUIET_ENABLED = false;
 export const PLAN_QUIET_FROM_HOUR = 23;
-export const PLAN_QUIET_TO_HOUR = 6;
+export const PLAN_QUIET_TO_HOUR = 4;
 /** Aeltere Ausloesungen werden nicht mehr gemeldet. */
 export const PLAN_LATE_HOURS = 8;
 const LETTERS = "ABCD";
@@ -71,7 +73,8 @@ export function zurichMidnight(dateIso: string): number {
   return utcMidnight - (zurichHour(utcMidnight + 12 * 3_600_000) - 12) * 3_600_000;
 }
 
-export function isPlanQuietHour(nowMs: number): boolean {
+export function isPlanQuietHour(nowMs: number, enabled = PLAN_QUIET_ENABLED): boolean {
+  if (!enabled) return false;
   const h = zurichHour(nowMs);
   return h >= PLAN_QUIET_FROM_HOUR || h < PLAN_QUIET_TO_HOUR;
 }

@@ -61,11 +61,16 @@ describe("findPlanTriggers", () => {
 });
 
 describe("isPlanQuietHour", () => {
-  it("23-6 Uhr Schweizer Zeit", () => {
-    expect(isPlanQuietHour(Date.parse("2026-12-04T22:30:00Z"))).toBe(true); // 23:30
-    expect(isPlanQuietHour(Date.parse("2026-12-04T04:59:00Z"))).toBe(true); // 05:59
-    expect(isPlanQuietHour(Date.parse("2026-12-04T05:00:00Z"))).toBe(false); // 06:00
-    expect(isPlanQuietHour(Date.parse("2026-12-04T21:59:00Z"))).toBe(false); // 22:59
+  it("vorlaeufig aus: nie Ruhezeit", () => {
+    expect(isPlanQuietHour(Date.parse("2026-12-04T22:30:00Z"))).toBe(false); // 23:30
+    expect(isPlanQuietHour(Date.parse("2026-12-04T01:00:00Z"))).toBe(false); // 02:00
+  });
+
+  it("eingeschaltet: 23-4 Uhr Schweizer Zeit", () => {
+    expect(isPlanQuietHour(Date.parse("2026-12-04T22:30:00Z"), true)).toBe(true); // 23:30
+    expect(isPlanQuietHour(Date.parse("2026-12-04T02:59:00Z"), true)).toBe(true); // 03:59
+    expect(isPlanQuietHour(Date.parse("2026-12-04T03:00:00Z"), true)).toBe(false); // 04:00
+    expect(isPlanQuietHour(Date.parse("2026-12-04T21:59:00Z"), true)).toBe(false); // 22:59
   });
 });
 

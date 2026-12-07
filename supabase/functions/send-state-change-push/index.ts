@@ -659,8 +659,8 @@ async function zoneAlarmEvents(supabase: ReturnType<typeof createClient>, nowMs:
 
 // Tagesplan-Ideen (Toby 06.12.2026): Beruehrt der Preis den Einstieg einer
 // Idee aus dem heutigen Plan, ein Push (Regeln in _shared/planTrigger.ts).
-// Ruhezeit 23-6 Uhr; was nachts ausgeloest hat, kommt um 6 Uhr, wenn es
-// hoechstens PLAN_LATE_HOURS alt ist. Dedupe ueber push_messages
+// Ruhezeit vorlaeufig aus (Toby 07.12.2026); eingeschaltet 23-4 Uhr, was
+// nachts ausgeloest hat, kommt dann um 4 Uhr (hoechstens PLAN_LATE_HOURS alt). Dedupe ueber push_messages
 // (kind "plan_idea", Schluessel in details[0]); eine geaenderte Idee hat einen
 // neuen Zeitstempel und damit einen neuen Schluessel.
 // Abfragen je Lauf: 1 (kein Plan) bis 3.
