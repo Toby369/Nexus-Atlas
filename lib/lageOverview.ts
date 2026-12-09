@@ -10,7 +10,7 @@ import type { FlowDirection } from "./spotPerpFlow";
 export type Light = "up" | "down" | "warn" | "neutral";
 
 export interface LageRow {
-  id: "driver" | "leverage" | "us" | "macro";
+  id: "driver" | "leverage" | "us" | "macro" | "usdt";
   title: string;
   light: Light;
   chip: string;
@@ -134,6 +134,26 @@ export function macroRow(input: {
     regime ? `Makro ${regime}` : null,
   ].filter(Boolean);
   return { id: "macro", title: "US-Makro", light, chip, line: parts.join(" · ") || "Keine Daten" };
+}
+
+/** Ab dieser 24h-Aenderung (Prozentpunkte) zaehlt die USDT-Dominanz als Bewegung; darunter Rauschen. */
+export const USDT_DOM_MOVE_PP = 0.1;
+
+/**
+ * 5) Stablecoins: USDT-Dominanz (Anteil von USDT an der gesamten Krypto-
+ * Marktkapitalisierung). Toby-Regel (09.12.2026): Dominanz steigt = BTC faellt,
+ * Dominanz faellt = BTC steigt (Geld geht in den Stablecoin bzw. zurueck in
+ * Risiko). Erfahrungsregel aus der Chartanalyse, nicht backgetestet; zaehlt
+ * deshalb NICHT in die Gesamtlage. Schwelle USDT_DOM_MOVE_PP ist ein Startwert.
+ */
+export function usdtRow(input: { nowPct: number | null; change24hPp: number | null }): LageRow {
+  const { nowPct, change24hPp: d } = input;
+  if (nowPct === null) return { id: "usdt", title: "Stablecoins", light: "neutral", chip: "keine Daten", line: "Keine Daten" };
+  const light: Light = d === null || Math.abs(d) < USDT_DOM_MOVE_PP ? "neutral" : d > 0 ? "down" : "up";
+  const chip = d === null ? "Verlauf fehlt" : light === "down" ? "Dominanz steigt" : light === "up" ? "Dominanz fällt" : "Dominanz seitwärts";
+  const effect = light === "down" ? "Druck auf BTC" : light === "up" ? "Rückenwind für BTC" : "kein Signal";
+  const change = d === null ? "" : ` (${signed(d, 2)} PP in 24 h)`;
+  return { id: "usdt", title: "Stablecoins", light, chip, line: `USDT-Dominanz ${fmt(nowPct, 2)} %${change} · ${effect}` };
 }
 
 /** Ein Satz Gesamtlage aus den vier Zeilen. */

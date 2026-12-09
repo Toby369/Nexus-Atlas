@@ -374,7 +374,7 @@ An einem US-Datentag (CPI, PPI, PCE, NFP, FOMC) warnt Nexus den ganzen Tag: halb
 
 Ein Veto (rot) sperrt den Einstieg: ein Hochrisiko-Zeitfenster läuft oder beginnt in den nächsten 30 Minuten (US-Kasseneröffnung; CPI, PPI, PCE und NFP bis 30 Min danach; FOMC bis 21:00), du hast heute schon 3 Trades oder 2 Verluste in Folge. Trades und Verluste trägst du unten selbst ein; sie gelten nur für heute und nur in diesem Browser.`;
 
-export const lageInfo = `So liest du das: Vier Fragen, je eine Zeile mit Ampel. Antippen zeigt die Details dazu.
+export const lageInfo = `So liest du das: Fünf Zeilen, je mit Ampel. Antippen zeigt die Details dazu.
 
 Wer treibt? Vergleicht den Netto-Kaufdruck auf Spot und Perps (CVD) und die Veränderung des Open Interest. Kauft Spot mit, ist die Bewegung getragen (grün); verkauft Spot, rot; bewegt sich nur der Perp-Markt, treibt der Hebel (gelb). Darunter je Stunde für die letzten 12 Stunden: oben der Spot-Druck (grün kauft, rot verkauft; Binance, Coinbase und OKX zusammen), unten die OI-Änderung (blau = Hebel kommt rein, grau = Hebel geht raus; Summe aus Binance, Bybit, OKX, Bitget, Hyperliquid, Deribit, Pionex). CME fehlt, deren Daten sind nicht frei verfügbar. Die laufende Stunde ist blasser. Ab ±1 % OI in 2 Stunden steht ein Hinweis darunter.
 
@@ -386,4 +386,6 @@ US-Makro: der Zinskurs, der nächste Termin (CPI, PPI, PCE, NFP, FOMC), die letz
 
 Zinskurs: Wohin die Fed zuletzt bewegt hat (Erhöhungen, Senkungen oder Pause ab 6 Monaten ohne Schritt) und was der Markt erwartet. Liegt die 2-jährige US-Rendite mehr als 0,25 Prozentpunkte über der Mitte des Leitzins-Bands, rechnet er mit Erhöhungen, darunter mit Senkungen. Beides zusammen ergibt Rückenwind oder Gegenwind für BTC über Wochen, kein Signal für einen Einstieg.
 
-Die Gesamtlage fasst nur diese vier Zeilen zusammen, regelbasiert, ohne KI. Sie ist eine Einordnung, kein Handelssignal.`;
+Stablecoins: die USDT-Dominanz (Anteil von USDT an der gesamten Krypto-Marktkapitalisierung, CoinGecko, alle 30 Minuten). Regel: steigt die Dominanz, flüchtet Geld in den Stablecoin und BTC steht unter Druck (rot); fällt sie, kehrt Geld in Risiko zurück (grün). Ab ±0,10 Prozentpunkten in 24 Stunden, darunter Rauschen. Das ist eine Erfahrungsregel aus der Chartanalyse, noch nicht an Nexus-Daten geprüft; ein Anstieg kann auch von neu geschaffenem USDT kommen. Sie zählt nicht in die Gesamtlage.
+
+Die Gesamtlage fasst nur die Zeilen Wer treibt, US-Anleger, Hebel und Makro zusammen, regelbasiert, ohne KI. Sie ist eine Einordnung, kein Handelssignal.`;
