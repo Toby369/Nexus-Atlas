@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { driverRow, etfDateText, isUsWeekend, leverageRow, macroRow, overallSentence, usInvestorsRow } from "./lageOverview";
+import { driverRow, etfDateText, isUsWeekend, leverageRow, macroRow, overallSentence, usInvestorsRow, usdtRow } from "./lageOverview";
 
 describe("Lage: vier Fragen", () => {
   it("Wer treibt: Spot entscheidet, nur Perp ist Hebel", () => {
@@ -62,5 +62,18 @@ describe("Lage: vier Fragen", () => {
       light: "warn",
       text: "Gegenwind: nur der Hebel treibt, US-Anleger ziehen ab. Longs überfüllt, Gegenbewegung möglich.",
     });
+  });
+});
+
+describe("Lage: USDT-Dominanz", () => {
+  it("steigt = bearisch fuer BTC, faellt = bullisch, kleine Bewegung = neutral", () => {
+    expect(usdtRow({ nowPct: 6.1, change24hPp: 0.25 })).toMatchObject({ light: "down", chip: "Dominanz steigt" });
+    expect(usdtRow({ nowPct: 6.1, change24hPp: -0.25 })).toMatchObject({ light: "up", chip: "Dominanz fällt" });
+    expect(usdtRow({ nowPct: 6.1, change24hPp: 0.05 }).light).toBe("neutral");
+  });
+
+  it("ohne Verlauf oder Wert kein Signal", () => {
+    expect(usdtRow({ nowPct: 6.1, change24hPp: null })).toMatchObject({ light: "neutral", chip: "Verlauf fehlt" });
+    expect(usdtRow({ nowPct: null, change24hPp: null }).chip).toBe("keine Daten");
   });
 });

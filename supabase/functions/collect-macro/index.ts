@@ -201,6 +201,47 @@ async function collectFredSeries(apiKey: string, seriesId: string, label: string
   }
 }
 
+// 09.12.2026 -- USDT-Dominanz (Toby: "Dominanz steigt = BTC faellt"). Quelle:
+// CoinGecko /global, market_cap_percentage.usdt = Anteil von USDT an der
+// gesamten Krypto-Marktkapitalisierung in Prozent (oeffentliche Route, kein Key
+// noetig, Demo-Limit 30 Anfragen/Min; 1 Anfrage je Lauf). Gespeichert als
+// Symbol 'USDT.D' in macro_snapshots (keine neue Tabelle; Retention greift
+// ueber die bestehende Verdichtung). prev_close/change_pct bleiben leer: die
+// App rechnet die 24h-Aenderung aus den eigenen Zeilen.
+async function collectUsdtDominance(): Promise<MacroRow> {
+  const symbol = "USDT.D";
+  const label = "USDT-Dominanz (%)";
+  try {
+    const json = await fetchJson("https://api.coingecko.com/api/v3/global");
+    const pct = json?.data?.market_cap_percentage?.usdt;
+    if (typeof pct !== "number" || !(pct > 0 && pct < 100)) {
+      throw new Error("Unvollstaendige CoinGecko-Antwort (market_cap_percentage.usdt fehlt)");
+    }
+    const ts = json?.data?.updated_at;
+    return {
+      symbol,
+      label,
+      last_price: pct,
+      prev_close: null,
+      change_pct: null,
+      market_time_utc: typeof ts === "number" ? new Date(ts * 1000).toISOString() : null,
+      status: "ok",
+      error: null,
+    };
+  } catch (err) {
+    return {
+      symbol,
+      label,
+      last_price: null,
+      prev_close: null,
+      change_pct: null,
+      market_time_utc: null,
+      status: "error",
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 Deno.serve(async (_req: Request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -216,6 +257,10 @@ Deno.serve(async (_req: Request) => {
     const { symbol, label } = YAHOO_SYMBOLS[i];
     rows.push(await collectYahooSymbol(symbol, label));
   }
+
+  // 1b) USDT-Dominanz (CoinGecko), unabhaengig von Yahoo/FRED.
+  await sleep(STAGGER_MS);
+  rows.push(await collectUsdtDominance());
 
   // 2) FRED -- Key aus Vault lesen (get_secret ist service_role-only,
   // siehe Migration add_get_secret_function). Fehlt der Key (z.B. noch

@@ -23,6 +23,7 @@ import {
   macroRow,
   overallSentence,
   usInvestorsRow,
+  usdtRow,
   type LageRow,
   type Light,
 } from "@/lib/lageOverview";
@@ -35,7 +36,7 @@ import Link from "next/link";
 import { MACRO_DATA_DAY_KEYS, MACRO_EVENT_GUIDE } from "@/lib/macroGuide";
 import { expectationLine, rateCourse, rateCourseLine, type FedRateChange, type RateCourse } from "@/lib/rateCourse";
 
-// Reiter "Lage" (Toby 15.11.2026): vier Fragen, je eine Zeile mit Ampel,
+// Reiter "Lage" (Toby 15.11.2026): vier Fragen (09.12. plus Stablecoins), je eine Zeile mit Ampel,
 // darueber ein Satz Gesamtlage. Keine Diagramme auf dem Startbildschirm;
 // die bisherigen Kacheln stecken als Details unter der jeweiligen Frage.
 
@@ -280,6 +281,7 @@ export default function LageCard({
   const [lastFomc, setLastFomc] = useState<EconomicEventResult | null>(null);
   const [rateChanges, setRateChanges] = useState<FedRateChange[]>([]);
   const [twoYear, setTwoYear] = useState<number | null>(null);
+  const [usdtDom, setUsdtDom] = useState<{ nowPct: number | null; change24hPp: number | null }>({ nowPct: null, change24hPp: null });
   const [spotPoints, setSpotPoints] = useState<SpotPressurePoint[]>([]);
   const [oiRows, setOiRows] = useState<OiHourRow[]>([]);
 
@@ -365,6 +367,25 @@ export default function LageCard({
       .limit(1)
       .maybeSingle()
       .then(({ data }) => setTwoYear(data?.last_price == null ? null : Number(data.last_price)));
+
+    // USDT-Dominanz (collect-macro, Symbol USDT.D): letzter Wert und Aenderung
+    // gegen den Wert von vor ~24 h (aelteste Zeile im 30-h-Fenster, die >= 22 h alt ist).
+    supabase
+      .from("macro_snapshots")
+      .select("last_price, timestamp_utc")
+      .eq("symbol", "USDT.D")
+      .eq("status", "ok")
+      .gte("timestamp_utc", new Date(Date.now() - 30 * 3_600_000).toISOString())
+      .order("timestamp_utc", { ascending: false })
+      .limit(80)
+      .then(({ data }) => {
+        const rows = (data ?? []) as { last_price: number | string | null; timestamp_utc: string }[];
+        if (rows.length === 0 || rows[0].last_price == null) return;
+        const now = Number(rows[0].last_price);
+        const cutoff = Date.parse(rows[0].timestamp_utc) - 22 * 3_600_000;
+        const ref = rows.find((r) => Date.parse(r.timestamp_utc) <= cutoff && r.last_price != null);
+        setUsdtDom({ nowPct: now, change24hPp: ref ? now - Number(ref.last_price) : null });
+      });
   }, []);
 
   useEffect(() => {
@@ -449,6 +470,7 @@ export default function LageCard({
       regime: macroBasis?.regime ?? null,
       rate: rate ? { short: rate.short, light: rate.light } : null,
     }),
+    usdtRow(usdtDom),
   ];
   const overall = overallSentence(rows);
 
