@@ -10,6 +10,9 @@ export const STEP_TONE = {
   warn: "text-warn",
   stop: "text-down",
   neutral: "text-text",
+  long: "text-up",
+  short: "text-down",
+  veto: "text-warn",
 } as const;
 
 export default function StepCard({

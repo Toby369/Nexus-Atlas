@@ -15,7 +15,6 @@ import { deriveMarketContext } from "@/lib/marketContext";
 import {
   isDirectionalLabelSuppressed,
   UNCLEAR_STATE_LABEL,
-  DIRECTIONAL_LABEL_CONFIDENCE_THRESHOLD,
   buildCompactMarketStateSummary,
   computeConfidenceBreakdown,
 } from "@/lib/marketStateSummary";
@@ -24,15 +23,9 @@ import {
   regimeDescription,
   shouldSuppressRegimeDirectionalLabel,
 } from "@/lib/marketRegime";
-import {
-  buildLagebildSentence,
-  countMtfDirections,
-  detectMtfStateConflict,
-} from "@/lib/lagebild";
 import { useLivePriceData } from "@/components/LivePriceDataProvider";
 import { getSalomonInterpretation } from "@/lib/salomonInterpretation";
 import { detectMomentumDivergence } from "@/lib/momentumDivergence";
-import { computeSystemBriefingVsStateDivergence } from "@/lib/divergenceRadar";
 import {
   regimeDirection,
   spotPressureDirection,
@@ -79,6 +72,15 @@ import {
 import { setVisibleInterval } from "@/lib/visibleInterval";
 import { fetchRegimeMatrix } from "@/lib/regimeTimeframe";
 import { TREND_RULE_START, type Side, type Trend } from "@/lib/trendRule";
+import {
+  LEAD_TONE_CLASS,
+  candleStandText,
+  kiDiffers,
+  kiView,
+  leadStatement,
+  regimeStrength,
+  stimmungText,
+} from "@/lib/leitaussage";
 
 const CUMULATIVE_ETF_DAYS = 5;
 
@@ -102,7 +104,7 @@ function formatSignedPct(value: number | null) {
 const SHORT_NARRATIVE_INFO_TEXT = [
   "Was das ist: das Fazit des System-Briefings -- eine KI-Synthese, die dein eigenes Regelwerk (Welz/Salomon-Methodik + \"Mein Trading System\"-Checkliste) und die berechnete Chart-Struktur auf den aktuellen Stand von Nexus' Faktoren anwendet (Bewegungsvorrat, 14-Faktoren-Engine, VWAP-Vector/CVD, Liquidations-Cluster, Marktkontext, ETF-Flows, Positionierung, News).",
   "Im Aufklapper darunter der ganze BTC-Marktbericht: Marktupdate, Momentum (RSI), Bitcoin Chart mit beiden Szenarien, Liquidationen, ETF-Flows, Wirtschaftskalender und dein Regelwerk-Check -- jedes Kursziel entspricht einem echten Key Level, nie einer frei geschätzten Zahl. Entscheidungsunterstützung, keine Anlageberatung.",
-  "Andere Engine als das grosse Badge oben: das Badge ist die regelbasierte 14-Faktoren-Gesamteinschätzung, diese Box wendet dein eigenes Regelwerk (Welz/Salomon/\"Mein Trading System\") AUF diese Einschätzung an -- beide können unterschiedlicher Meinung sein. Weicht der aktuelle Stand tatsächlich ab, erscheint hier ein Warnhinweis (⚠) statt zwei stillschweigend widersprüchlichen Badges.",
+  "Andere Engine als die Leitaussage oben: die Leitaussage ist deine Trend-Regel (EMA 1H und 4H), dieser Kommentar wendet dein Regelwerk (Welz/Salomon/\"Mein Trading System\") auf alle Daten an. Sieht die KI es anders, steht darüber \"KI sieht es anders: …\" -- die Leitaussage bleibt die Trend-Regel.",
   `Automatische Aktualisierung: ist der zuletzt generierte Stand älter als ${NARRATIVE_AUTO_REFRESH_HOURS} Std., löst das Lagebild automatisch EINEN neuen System-Briefing-Aufruf aus -- bis dahin wird kein veralteter Text angezeigt. Normalerweise läuft das Briefing aber zu den Uhrzeiten unter "Zeitplan & Benachrichtigungen" (dort auch E-Mail/Push), "Neu generieren" stösst jederzeit manuell einen neuen Lauf an.`,
   "Seit dem letzten Lauf: vergleicht das Fazit mit dem vorherigen Briefing (Richtung, Überzeugungsgrad, Kernaussage) -- übernommen vom früheren Master-Report.",
   "Wichtig: Preis-/EMA-/sonstige Zahlen IM TEXT sind der Stand zum Generierungszeitpunkt (siehe Zeitstempel darunter), keine Live-Werte. Für den Live-Preis immer die BTC-Preis-Kachel nutzen.",
@@ -139,20 +141,23 @@ const HIGHER_REGIME_REFRESH_MS = 15 * 60_000;
 const TREND_RULE_REFRESH_MS = 5 * 60_000;
 
 const TREND_TONE: Record<Trend, string> = { steigend: "text-up", fallend: "text-down", unklar: "text-text-faint" };
+const STIMMUNG_TONE = { up: "text-up", down: "text-down", neutral: "text-text-muted" } as const;
+
+const LEAD_INFO_TEXT = [
+  "Die Leitaussage ist deine Trend-Regel (Test seit 07.12.2026): Long nur, wenn 1H und 4H steigen, Short nur, wenn beide fallen, sonst kein Trade.",
+  "Trend je Zeitrahmen: Schluss über EMA50 über EMA200 = steigend, umgekehrt = fallend, sonst unklar. Die Punkte daneben (15M bis 1W) rechnen mit derselben Regel; voller Punkt = ADX ab 25, Ring = Trend noch schwach.",
+  "Stärke: die Marktphase je Zeitrahmen, nur noch als Stärke ohne eigene Richtung.",
+  "Stimmung: die 14-Faktoren-Engine. Sie hat seit August 2026 die schwächste Trefferquote und steht deshalb nur noch klein darunter (Details unter \"Warum?\").",
+  "Stand: Schluss der letzten abgeschlossenen 1H-Kerze, auf der die Aussage beruht. Keine Anlageberatung.",
+].join("\n\n");
 
 interface TrendRuleNow {
   trend1h: Trend;
   trend4h: Trend;
   allowed: Side | null;
+  candleClose?: string | null;
 }
 
-const STATE_LABELS: Record<string, string> = {
-  BULLISH: "Bullish",
-  BEARISH: "Bearish",
-  NEUTRAL: "Neutral",
-  MIXED: "Gemischt",
-  INSUFFICIENT_DATA: "Unzureichende Daten",
-};
 
 async function fetchLatestState(): Promise<{ data: MarketState | null; ok: boolean }> {
   const { data, error } = await supabase
@@ -241,7 +246,7 @@ export default function HeroHeader({
   const [mtfDots, setMtfDots] = useState(initialMtfDots);
   const [priceReferences, setPriceReferences] = useState(initialPriceReferences);
   const [expandedRiskFactor, setExpandedRiskFactor] = useState<string | null>(null);
-  const [higherRegimes, setHigherRegimes] = useState<{ label: string; regime: MarketRegime | null }[]>([]);
+  const [regimeRows, setRegimeRows] = useState<{ label: string; regime: MarketRegime | null; adx: number | null }[]>([]);
   const [trendRule, setTrendRule] = useState<TrendRuleNow | null>(null);
   const { bundle, fetchedSinceIso, fetchedAtMs } = useDashboardPoll();
   const { latest: latestSnapshot } = useLivePriceData();
@@ -256,6 +261,7 @@ export default function HeroHeader({
     return () => stopPolling();
   }, []);
 
+  // 1H-Regime auch fuer "Warum?" (Statuszeile Marktphase).
   useEffect(() => {
     if (isLage) return;
     const stopPolling = setVisibleInterval(async () => {
@@ -273,16 +279,22 @@ export default function HeroHeader({
     return () => stopPolling();
   }, [isLage]);
 
-  // 07.12.2026 (Toby: Kachel wieder nach vorne, ausbauen): Marktphase auch
-  // fuer 4H und 1D, nicht nur 1H.
+  // 07.12.2026 (Toby: Kachel wieder nach vorne, ausbauen): Marktphase fuer
+  // 1H, 4H und 1D. Seit 11.12.2026 nur als Staerke mit ADX, ohne Richtung.
   useEffect(() => {
     if (isLage) return;
     const load = async () => {
-      const [h4, d1] = await Promise.all([fetchRegimeMatrix("4h"), fetchRegimeMatrix("1d")]);
-      setHigherRegimes([
-        { label: "4H", regime: h4.data?.regime ?? null },
-        { label: "1D", regime: d1.data?.regime ?? null },
+      const [h1, h4, d1] = await Promise.all([
+        fetchRegimeMatrix("1h"),
+        fetchRegimeMatrix("4h"),
+        fetchRegimeMatrix("1d"),
       ]);
+      const row = (label: string, r: typeof h1) => ({
+        label,
+        regime: r.data?.regime ?? null,
+        adx: r.data?.adx_14 != null ? Number(r.data.adx_14) : null,
+      });
+      setRegimeRows([row("1H", h1), row("4H", h4), row("1D", d1)]);
     };
     load();
     const stopPolling = setVisibleInterval(load, HIGHER_REGIME_REFRESH_MS);
@@ -373,18 +385,6 @@ export default function HeroHeader({
   }
 
   const suppressed = isDirectionalLabelSuppressed(state);
-  const displayLabel = suppressed
-    ? UNCLEAR_STATE_LABEL
-    : STATE_LABELS[state.overall_state] ?? state.overall_state;
-  const badgeColor = suppressed
-    ? "text-text-faint"
-    : state.overall_state === "BULLISH"
-      ? "text-up"
-      : state.overall_state === "BEARISH"
-        ? "text-down"
-        : state.overall_state === "INSUFFICIENT_DATA"
-          ? "text-text-faint"
-          : "text-text";
 
   // Marktkontext + Spot-Pressure aus demselben geteilten Poll-Bundle wie
   // MarketContextCard (dieselbe extrahierte Herleitung, kein separater
@@ -468,24 +468,10 @@ export default function HeroHeader({
   const confidenceBreakdown = computeConfidenceBreakdown(state);
   const salomonInterpretation = getSalomonInterpretation(patterns, mtf);
   const momentumDivergence = detectMomentumDivergence(state);
-  // Zwei unabhaengige Einschaetzungen: Zustand oben (14-Faktoren-Engine) und
-  // KI-Einordnung (System-Briefing, wendet Tobys Regelwerk an). Gleiche
-  // Berechnung wie Divergenz-Radar (systemBriefingVsState), direkt aus den
-  // bereits geladenen state/narrativeSnapshot-Werten.
-  const briefingDivergence = computeSystemBriefingVsStateDivergence(
-    narrativeSnapshot?.result?.fazit?.bias,
-    state.overall_state
-  );
-
-  const mtfCounts = countMtfDirections(mtfDots);
-  const mtfConflict = detectMtfStateConflict(state.overall_state, suppressed, mtfDots);
-  const sentence = buildLagebildSentence({
-    overallState: state.overall_state,
-    directionSuppressed: suppressed,
-    conflict: mtfConflict,
-    dots: mtfDots,
-  });
   const fazit = narrativeSnapshot?.result?.fazit;
+  const lead = leadStatement(trendRule?.allowed ?? null);
+  const candleStand = candleStandText(trendRule?.candleClose);
+  const stimmung = stimmungText(state.overall_state, suppressed, state.confidence);
   // Aeltere Snapshot-Formate (vor der Zusammenlegung mit Chart-Narrativ)
   // haben kein vollstaendiges Ergebnis -- dann nur das Fazit, keine Details.
   const briefingDetails =
@@ -556,119 +542,68 @@ export default function HeroHeader({
       {/* 07.12.2026 (Toby): wieder vorne im Reiter Lage, offen statt zugeklappt. */}
       <details className="group" open>
         <summary className="text-sm text-text-muted hover:text-text cursor-pointer select-none">
-          Hintergrund: Gesamteinschätzung, Marktphase, Trend-Regel, KI-Bericht
+          Hintergrund: Trend-Regel, Stärke, KI-Kommentar
         </summary>
         <div className="pt-3 space-y-4">
-      <div className="space-y-1">
+      {/* 11.12.2026 (Toby: "möglichst klar und einheitlich"): EINE Leitaussage
+          oben (Trend-Regel), alles andere als Begruendung darunter. */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="flex items-center gap-1.5">
-            <p className="text-[11px] uppercase tracking-[0.18em] text-text-faint">Lagebild BTC/USDT</p>
-            <PanelInfo title="Gesamteinschätzung" content={marketStateInfo} />
+            <p className="text-[11px] uppercase tracking-[0.14em] text-text-faint">
+              Trend-Regel BTC · dein Test seit {TREND_RULE_START.split("-").reverse().join(".")}
+            </p>
+            <PanelInfo title="Leitaussage" content={LEAD_INFO_TEXT} />
           </span>
-          <div className="flex items-baseline gap-3 flex-wrap">
-            <p className={`text-3xl sm:text-4xl font-bold ${mtfConflict ? "text-warn" : badgeColor}`}>
-              {suppressed ? "Unklar" : displayLabel}
-            </p>
-            <p className="text-xs text-text-faint">
-              {suppressed
-                ? `berechnet ${STATE_LABELS[state.overall_state]}, Verlässlichkeit ${Math.round(state.confidence)}/100 (für eine Richtung nötig: ${DIRECTIONAL_LABEL_CONFIDENCE_THRESHOLD})`
-                : `Verlässlichkeit ${Math.round(state.confidence)}/100`}
-            </p>
-          </div>
+          {candleStand && <span className="text-[11px] text-text-faint">{candleStand}</span>}
         </div>
-      <p className="text-sm text-text leading-relaxed">{sentence}</p>
-
-      {mtfConflict && (
-        <p className="rounded-md border border-down/45 bg-down/10 px-3 py-2 text-xs text-text-muted">
-          <span className="font-semibold text-down">Widerspruch zur MTF-Ampel.</span> Die
-          Gesamteinschätzung zeigt {mtfConflict.direction}, aber {mtfConflict.opposing} von{" "}
-          {mtfConflict.total} Zeitrahmen zeigen in die Gegenrichtung. Die Richtungsaussage ist mit
-          Vorsicht zu lesen.
+        {trendRule ? (
+          <p className={`text-2xl sm:text-3xl font-bold leading-tight ${LEAD_TONE_CLASS[lead.tone]}`}>{lead.text}</p>
+        ) : (
+          <p className="text-2xl font-bold text-text-faint">Leitaussage lädt…</p>
+        )}
+        <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-text-muted">
+          {trendRule && (
+            <span>
+              1H <span className={TREND_TONE[trendRule.trend1h]}>{trendRule.trend1h}</span> · 4H{" "}
+              <span className={TREND_TONE[trendRule.trend4h]}>{trendRule.trend4h}</span>
+            </span>
+          )}
+          <MtfDotsRow dots={mtfDots} />
+        </div>
+        <p className="text-xs text-text-faint leading-relaxed">
+          Stärke:{" "}
+          {regimeRows.length > 0
+            ? regimeRows.map(({ label, regime: r, adx }, i) => (
+                <span key={label} title={r ? regimeDescription(r) : undefined}>
+                  {i > 0 && " · "}
+                  <span className="text-text-muted">{label}</span> {regimeStrength(r, adx)}
+                </span>
+              ))
+            : "—"}
         </p>
-      )}
+        <p className="text-xs text-text-faint">
+          Stimmung (14 Faktoren): <span className={STIMMUNG_TONE[stimmung.tone]}>{stimmung.text}</span>
+        </p>
+      </div>
 
       {momentumDivergence.triggered && (
-        <p className="flex items-center gap-1 text-xs text-down/90">
+        <p className="flex items-center gap-1 text-xs text-warn">
           ⚠️ Momentum bestätigt den Trend nicht mehr (Prototyp-Hinweis)
           <PanelInfo title="Momentum-Divergenz-Hinweis" content={momentumDivergenceInfo} />
         </p>
       )}
 
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <div className="rounded-md border border-border bg-surface p-3 space-y-1.5">
-          <p className="text-[11px] uppercase tracking-[0.12em] text-text-faint">MTF-Ampel</p>
-          <MtfDotsRow dots={mtfDots} />
-          <p className="text-xs text-text-faint">
-            {mtfCounts.bullish} bullisch
-            {mtfCounts.bullishForming > 0 && ` (${mtfCounts.bullishForming} in Bildung)`} · {mtfCounts.bearish} bärisch
-            {mtfCounts.bearishForming > 0 && ` (${mtfCounts.bearishForming} in Bildung)`} · {mtfCounts.neutral} neutral
-          </p>
-        </div>
-        <div className="rounded-md border border-border bg-surface p-3 space-y-1">
-          <p className="text-[11px] uppercase tracking-[0.12em] text-text-faint">Marktphase</p>
-          <p className="text-base font-semibold text-text">
-            <span className="text-xs font-normal text-text-faint">1H </span>
-            {regimeLabelText}
-          </p>
-          {regime !== null && !regimeSuppressed && (
-            <p className="text-xs text-text-faint line-clamp-2" title={regimeDescription(regime)}>
-              {regimeDescription(regime)}
-            </p>
-          )}
-          {higherRegimes.map(({ label, regime: r }) => (
-            <p key={label} className="text-xs text-text-muted" title={r ? regimeDescription(r) : undefined}>
-              <span className="text-text-faint">{label} </span>
-              {r ? regimeLabel(r) : "—"}
-            </p>
-          ))}
-        </div>
-      </div>
-
-      {trendRule && (
-        <div className="rounded-md border border-border bg-surface p-3 space-y-1">
-          <p className="text-[11px] uppercase tracking-[0.12em] text-text-faint">Trend-Regel (dein Test seit {TREND_RULE_START.split("-").reverse().join(".")})</p>
-          <p className="text-sm font-medium">
-            {trendRule.allowed === "long" ? (
-              <span className="text-up">Jetzt erlaubt: nur Long</span>
-            ) : trendRule.allowed === "short" ? (
-              <span className="text-down">Jetzt erlaubt: nur Short</span>
-            ) : (
-              <span className="text-warn">Jetzt kein Trade: 1H und 4H zeigen nicht in dieselbe Richtung</span>
-            )}
-          </p>
-          <p className="text-xs text-text-faint">
-            1H <span className={TREND_TONE[trendRule.trend1h]}>{trendRule.trend1h}</span> · 4H{" "}
-            <span className={TREND_TONE[trendRule.trend4h]}>{trendRule.trend4h}</span> · Schluss über EMA50 über EMA200
-            (steigend) oder umgekehrt. Checkliste und Zähler unter Lernen › Wissen › Mein System.
-          </p>
-        </div>
-      )}
-
-      {/* KI-Einordnung: Fazit des System-Briefings mit Zeitstempel. Ab
-          NARRATIVE_AUTO_REFRESH_HOURS wird automatisch EIN neuer Snapshot
+      {/* KI-Kommentar: Fazit des System-Briefings. Kein eigenes Richtungs-
+          Badge mehr; weicht die KI von der Leitaussage ab, steht es als Zeile da.
+          Ab NARRATIVE_AUTO_REFRESH_HOURS wird automatisch EIN neuer Snapshot
           angefordert (siehe Effect oben). */}
       <div className="pt-3 border-t border-border/60 space-y-1.5">
         <div className="flex items-center gap-x-2.5 gap-y-1 flex-wrap text-xs">
-          <span className="text-text-muted">KI-Einordnung (System-Briefing)</span>
-          <PanelInfo title="KI-Einordnung" content={SHORT_NARRATIVE_INFO_TEXT} />
-          {fazit && narrativeFreshness === "fresh" && (
-            <>
-              <span
-                className={`px-1.5 py-0.5 text-[11px] rounded-md border font-medium ${
-                  fazit.bias === "bullish"
-                    ? "border-up/40 bg-up/10 text-up"
-                    : fazit.bias === "bearish"
-                      ? "border-down/40 bg-down/10 text-down"
-                      : "border-border text-text-faint"
-                }`}
-              >
-                {fazit.bias === "bullish" ? "Bullisch" : fazit.bias === "bearish" ? "Bärisch" : "Neutral"}
-              </span>
-              <span className="tabular text-text-muted">Briefing-Überzeugungsgrad {fazit.confidence}/100</span>
-              {narrativeSnapshot && (
-                <FullDateTime iso={narrativeSnapshot.generated_at} className="text-text-faint" />
-              )}
-            </>
+          <span className="text-text-muted">KI-Kommentar</span>
+          <PanelInfo title="KI-Kommentar" content={SHORT_NARRATIVE_INFO_TEXT} />
+          {fazit && narrativeFreshness === "fresh" && narrativeSnapshot && (
+            <FullDateTime iso={narrativeSnapshot.generated_at} className="text-text-faint" />
           )}
           <button
             type="button"
@@ -679,10 +614,10 @@ export default function HeroHeader({
             {narrativeRefreshing ? "Generiert…" : "Neu generieren"}
           </button>
         </div>
-        {briefingDivergence === "DIVERGENCE" && narrativeFreshness === "fresh" && (
-          <p className="text-xs text-down">
-            ⚠ Weicht von der Gesamteinschätzung ab (14-Faktoren-Engine vs. dein Regelwerk) — ein echter
-            Widerspruch, kein Darstellungsfehler.
+        {fazit && trendRule && narrativeFreshness === "fresh" && kiDiffers(fazit.bias, trendRule.allowed) && (
+          <p className="text-xs text-warn">
+            KI sieht es anders: {kiView(fazit.bias)} (Überzeugung {fazit.confidence}/100). Die Leitaussage oben
+            bleibt die Trend-Regel.
           </p>
         )}
         {!fazit?.kernaussage ? (
@@ -761,7 +696,7 @@ export default function HeroHeader({
           <div className="space-y-3">
             <span className="flex items-center gap-1.5 flex-wrap">
               <h3 className="text-xs uppercase tracking-[0.15em] text-text-muted">
-                Gesamteinschätzung im Detail
+                Stimmung (14 Faktoren) im Detail
               </h3>
               <span className="text-[10px] text-text-faint border border-border rounded px-1">
                 wird neu validiert

@@ -37,6 +37,7 @@ import {
   TRADINGVIEW_SIGNAL_INFO,
 } from "@/lib/tradingViewSignal";
 import { RelativeTime } from "@/components/ClientTimestamp";
+import { candleCloseFromStamp, candleStandText } from "@/lib/leitaussage";
 import { fetchMtfDots, type MtfTimeframeDot } from "@/lib/mtfSignal";
 import MtfDotsRow from "@/components/MtfDotsRow";
 import { setVisibleInterval } from "@/lib/visibleInterval";
@@ -255,7 +256,15 @@ export default function RegimeMatrixCard({
 
       <div className="flex items-baseline justify-between flex-wrap gap-2">
         <p className={`text-xl sm:text-2xl font-semibold ${badgeColor}`}>{displayLabel}</p>
-        <RelativeTime iso={matrix.timestamp_utc} className="text-xs text-text-faint" />
+        {/* 11.12.2026: "Stand: Kerze bis" statt "vor 2 Std" -- das Alter zaehlte
+            ab Kerzenbeginn und wirkte aelter, als die Daten sind. */}
+        {candleStandText(candleCloseFromStamp(matrix.timestamp_utc, interval)) ? (
+          <span className="text-xs text-text-faint">
+            {candleStandText(candleCloseFromStamp(matrix.timestamp_utc, interval))}
+          </span>
+        ) : (
+          <RelativeTime iso={matrix.timestamp_utc} className="text-xs text-text-faint" />
+        )}
       </div>
 
       {suppressDirectional ? (

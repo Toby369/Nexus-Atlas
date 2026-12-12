@@ -10,7 +10,15 @@ import { OPEN_TAB_EVENT } from "@/lib/dashboardTabs";
 // 15.11.2026 (Toby: "Ruhe, Klarheit"): Die Zeile mit OI, Spot, CVD und
 // Funding steht nicht mehr im Kopf, sondern im Reiter "Lage" (LageCard).
 
-const TONE = { neutral: "text-text", ok: "text-up", warn: "text-warn", stop: "text-down" } as const;
+const TONE = {
+  neutral: "text-text-muted",
+  ok: "text-up",
+  warn: "text-warn",
+  stop: "text-down",
+  long: "text-up",
+  short: "text-down",
+  veto: "text-warn",
+} as const;
 
 export default function HeadStatus({ tradeStep, plan }: { tradeStep: DecisionProps; plan: string | null }) {
   const { ideas } = useSetup(tradeStep);

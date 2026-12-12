@@ -1,5 +1,6 @@
 "use client";
 
+import { setupTone, vetoText } from "@/lib/headLine";
 import { useEffect, useState } from "react";
 import StepCard from "@/components/StepCard";
 import { useLivePriceData } from "@/components/LivePriceDataProvider";
@@ -164,7 +165,6 @@ export function useSetup(props: DecisionProps): { ideas: SetupIdea[]; loaded: bo
   return { ideas, loaded: true };
 }
 
-const TONE = { trade: "ok", watch: "warn", wait: "neutral", stop: "stop" } as const;
 const fmt = (n: number) => Math.round(n).toLocaleString("de-CH");
 const pct = (n: number, d = 1) => n.toLocaleString("de-CH", { minimumFractionDigits: d, maximumFractionDigits: d });
 const MARK = { ja: ["✓", "text-up"], teil: ["◐", "text-warn"], nein: ["–", "text-text-faint"] } as const;
@@ -260,10 +260,12 @@ export function SetupCard(props: DecisionProps) {
   const line = !loaded
     ? "Lädt …"
     : first
-      ? `${first.verdict.short}${first.halfSize.length > 0 && first.verdict.tone !== "wait" ? " · halbe Grösse" : ""}`
+      ? first.verdict.tone === "stop"
+        ? vetoText(first.verdict.short)
+        : `${first.verdict.short}${first.halfSize.length > 0 && first.verdict.tone !== "wait" ? " · halbe Grösse" : ""}`
       : "Keine eigenen Zeichnungen in der Nähe";
   return (
-    <StepCard step={3} title="Setup-Rechner" line={line} tone={first ? TONE[first.verdict.tone] : "neutral"} info={setupInfo} usageId="setup">
+    <StepCard step={3} title="Setup-Rechner" line={line} tone={first ? setupTone(first.verdict.tone, first.side, first.verdict.tone === "trade" && first.halfSize.length > 0) : "neutral"} info={setupInfo} usageId="setup">
       {first ? <IdeaBody idea={first} /> : <p className="text-sm text-text-muted">Nexus findet keinen Cluster mit deinen Zeichnungen.</p>}
       <div className="rounded-md border border-border/60 bg-surface-raised px-3 py-2 text-xs">
         <p className="font-medium text-text">{EXIT_RULE_TITLE}</p>

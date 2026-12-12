@@ -8,6 +8,7 @@ import type { PositioningSnapshot } from "@/lib/types";
 import {
   MAX_SCENARIOS,
   MAX_ZONES,
+  PLAN_START_ZONES,
   SCENARIO_LETTERS,
   STEP_MINUTES,
   STEP_NAMES,
@@ -27,6 +28,8 @@ import {
   zoneLabel,
   scenariosForAlarm,
   zonesFromOwn,
+  startZonesFromOwn,
+  planZoneKey,
   type OwnZoneInput,
   type DailyPlanData,
   type Direction,
@@ -303,7 +306,7 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
         const autark = own.filter((z) => z.source === "autark");
         const prev = recent.find((r) => (r.plan_date as string) < date);
         const startZones = autark.length
-          ? zonesFromOwn(autark, num(sug.price)).slice(0, MAX_ZONES)
+          ? startZonesFromOwn(autark, num(sug.price))
           : prev
           ? normalizePlan(prev.data).zones
           : [];
@@ -465,6 +468,15 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
                 sc={sc}
                 index={i}
                 outcome={outcomes.get(SCENARIO_LETTERS[i]) ?? null}
+                moreZones={zonesFromOwn(ownZones, price).filter((z) => !plan.zones.some((p) => planZoneKey(p) === planZoneKey(z)))}
+                onPickMoreZone={(z) => {
+                  if (plan.zones.length >= MAX_ZONES) return;
+                  const zonesNext = [...plan.zones, z];
+                  update({
+                    zones: zonesNext,
+                    scens: plan.scens.map((s, j) => (j === i ? { ...s, zone: String(zonesNext.length - 1) } : s)),
+                  });
+                }}
                 onChange={(patch) => updateScen(i, patch)}
                 onRemove={() => update({ scens: plan.scens.filter((_, j) => j !== i) })}
               />
@@ -561,7 +573,8 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
 
           <Step n={3} title="Zonen (4H + Fixed Range Volume)" minutes={5} active={activeStep === 2}>
             <p className="text-[11px] text-text-faint">
-              Bestehende Zonen prüfen, nicht alles neu zeichnen. Höchstens {MAX_ZONES}, benannt nach ihrer heutigen Rolle.
+              Bestehende Zonen prüfen, nicht alles neu zeichnen. Zum Start die {PLAN_START_ZONES} nächsten um den Kurs, höchstens{" "}
+              {MAX_ZONES}, benannt nach ihrer heutigen Rolle. Weitere Zonen kannst du bei der Idee unter „An welcher Zone?“ dazunehmen.
             </p>
             <div className="space-y-1.5">
               {plan.zones.map((z, i) => (
@@ -591,7 +604,7 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
               {ownZones.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => update({ zones: zonesFromOwn(ownZones, price).slice(0, MAX_ZONES) })}
+                  onClick={() => update({ zones: startZonesFromOwn(ownZones, price) })}
                   className="text-[11px] px-2 py-0.5 rounded border border-border text-text-muted"
                 >
                   {ownZones.some((z) => z.source === "autark")
@@ -605,8 +618,11 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
               // Hinweis, wenn AutarkTrade die Zonen seither geaendert hat.
               const autark = ownZones.filter((z) => z.source === "autark");
               if (!autark.length) return null;
-              const key = (zs: PlanZone[]) => zs.map((z) => `${num(z.lo)}-${num(z.hi)}`).sort().join("|");
-              if (key(zonesFromOwn(autark, price)) === key(plan.zones)) return null;
+              // Seit 11.12.2026 steht nur ein Teil der Zonen im Plan: Hinweis nur,
+              // wenn eine Plan-Zone aus AutarkTrade dort nicht mehr existiert.
+              const own = new Set(zonesFromOwn(autark, price).map(planZoneKey));
+              const gone = plan.zones.filter((z) => z.note !== "eigene Zone" && planZoneKey(z) && !own.has(planZoneKey(z)));
+              if (gone.length === 0) return null;
               return (
                 <p className="text-[11px] text-accent">
                   Die Zonen in AutarkTrade haben sich seit diesem Plan geändert. Mit „Zonen aus AutarkTrade neu laden“
@@ -795,6 +811,8 @@ function ScenarioEditor({
   sc,
   index,
   outcome,
+  moreZones,
+  onPickMoreZone,
   onChange,
   onRemove,
 }: {
@@ -803,6 +821,9 @@ function ScenarioEditor({
   sc: Scenario;
   index: number;
   outcome: ScenarioOutcome | null;
+  /** Zonen aus AutarkTrade, die (noch) nicht im Plan stehen. */
+  moreZones: PlanZone[];
+  onPickMoreZone: (z: PlanZone) => void;
   onChange: (patch: Partial<Scenario>) => void;
   onRemove: () => void;
 }) {
@@ -864,13 +885,35 @@ function ScenarioEditor({
         </p>
       )}
       <Q label="An welcher Zone? (optional)">
-        <select id={`dp-sc-zone-${index}`} value={sc.zone} onChange={(e) => onChange({ zone: e.target.value })} className={`${inputCls} w-full`}>
+        <select
+          id={`dp-sc-zone-${index}`}
+          value={sc.zone}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v.startsWith("more:")) {
+              const z = moreZones[Number(v.slice(5))];
+              if (z) onPickMoreZone(z);
+            } else onChange({ zone: v });
+          }}
+          className={`${inputCls} w-full`}
+        >
           <option value="">Zone wählen</option>
-          {zones.map((z) => (
-            <option key={z.index} value={String(z.index)}>
-              {zoneLabel(z)}
-            </option>
-          ))}
+          <optgroup label="Im Plan">
+            {zones.map((z) => (
+              <option key={z.index} value={String(z.index)}>
+                {zoneLabel(z)}
+              </option>
+            ))}
+          </optgroup>
+          {moreZones.length > 0 && (
+            <optgroup label={plan.zones.length >= MAX_ZONES ? `Weitere Zonen (Plan voll: ${MAX_ZONES})` : "Weitere Zonen aus AutarkTrade"}>
+              {moreZones.map((z, k) => (
+                <option key={`more-${k}`} value={`more:${k}`} disabled={plan.zones.length >= MAX_ZONES}>
+                  {`${z.role === "sell" ? "R" : "S"} ${fmt(num(z.lo))}–${fmt(num(z.hi))}${z.note ? ` (${z.note})` : ""}`}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       </Q>
       <Q label="Bestätigung (optional)">

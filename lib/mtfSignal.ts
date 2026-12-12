@@ -1,9 +1,12 @@
 import { supabase } from "./supabase";
 import type { MarketFeaturesMtfRow } from "./types";
+import { trendFromEma } from "../supabase/functions/_shared/trendRuleCore";
 
 // MTF-Ampel (Multi-Timeframe-Signalzeile, 15M/1H/4H/1D/1W) -- fasst je
-// Zeitrahmen structure_trend (Swing-Struktur, market_features -- dieselbe
-// Quelle wie MTF-Alignment in der compute-market-state Edge Function) +
+// Zeitrahmen die Richtung nach der Trend-Regel (Schluss vs. EMA50 vs.
+// EMA200, seit 11.12.2026 statt Swing-Struktur, damit Ampel und
+// Leitaussage nie gegeneinander zeigen; die Swing-Struktur bleibt fuer die
+// Zonen und compute-market-state) +
 // ADX-Schwelle (dieselbe 25er-Wilder-Schwelle wie TREND_EXPANSION_* vs.
 // TREND_FORMING_* in classify_market_regime(), siehe Migration
 // close_regime_adx_dead_zone_trend_forming) zu einem 6-stufigen Ampel-
@@ -43,6 +46,9 @@ export const MTF_TIMEFRAMES: { interval: string; label: string }[] = [
 // Struktur) als "Trendbildung" statt vollem Trend.
 const ADX_TREND_THRESHOLD = 25;
 
+/** Spalten fuer die Ampel (Client- und Server-Query). */
+export const MTF_SELECT = "interval, candle_open_time, close_price, ema_50, ema_200, adx_14";
+
 const INTERVAL_MS: Record<string, number> = {
   "15m": 15 * 60 * 1000,
   "1h": 60 * 60 * 1000,
@@ -76,26 +82,26 @@ export function classifyMtfDot(timeframeLabel: string, row: MarketFeaturesMtfRow
     return { timeframe: timeframeLabel, status: "no_data", detail: `${timeframeLabel}: keine aktuellen Daten` };
   }
 
-  const { structure_trend, adx_14 } = row;
-  if (structure_trend === "bullish") {
-    return adx_14 !== null && adx_14 >= ADX_TREND_THRESHOLD
-      ? { timeframe: timeframeLabel, status: "bullish_confirmed", detail: `${timeframeLabel}: bullisch (ADX ${fmtAdx(adx_14)})` }
-      : {
-          timeframe: timeframeLabel,
-          status: "bullish_forming",
-          detail: `${timeframeLabel}: Trendbildung bullisch (ADX ${fmtAdx(adx_14)} < 25)`,
-        };
+  const n = (v: number | string | null) => (v === null ? null : Number(v));
+  const adx_14 = n(row.adx_14);
+  const trend = trendFromEma(n(row.close_price), n(row.ema_50), n(row.ema_200));
+  const strong = adx_14 !== null && adx_14 >= ADX_TREND_THRESHOLD;
+  const adxText = strong ? `ADX ${fmtAdx(adx_14)}` : `ADX ${fmtAdx(adx_14)} < 25, Trend noch schwach`;
+  if (trend === "steigend") {
+    return {
+      timeframe: timeframeLabel,
+      status: strong ? "bullish_confirmed" : "bullish_forming",
+      detail: `${timeframeLabel}: steigend (${adxText})`,
+    };
   }
-  if (structure_trend === "bearish") {
-    return adx_14 !== null && adx_14 >= ADX_TREND_THRESHOLD
-      ? { timeframe: timeframeLabel, status: "bearish_confirmed", detail: `${timeframeLabel}: bärisch (ADX ${fmtAdx(adx_14)})` }
-      : {
-          timeframe: timeframeLabel,
-          status: "bearish_forming",
-          detail: `${timeframeLabel}: Trendbildung bärisch (ADX ${fmtAdx(adx_14)} < 25)`,
-        };
+  if (trend === "fallend") {
+    return {
+      timeframe: timeframeLabel,
+      status: strong ? "bearish_confirmed" : "bearish_forming",
+      detail: `${timeframeLabel}: fallend (${adxText})`,
+    };
   }
-  return { timeframe: timeframeLabel, status: "neutral", detail: `${timeframeLabel}: neutral/seitwärts` };
+  return { timeframe: timeframeLabel, status: "neutral", detail: `${timeframeLabel}: unklar (Kurs zwischen den EMAs)` };
 }
 
 // Reine Zusammenfuehrung (keine I/O) -- rowsByInterval kommt aus einem
@@ -129,7 +135,7 @@ export async function fetchMtfDots(): Promise<MtfTimeframeDot[]> {
     MTF_TIMEFRAMES.map(async ({ interval }) => {
       const { data, error } = await supabase
         .from("market_features")
-        .select("interval, candle_open_time, structure_trend, adx_14")
+        .select(MTF_SELECT)
         .eq("symbol", "BTCUSDT")
         .eq("interval", interval)
         .order("candle_open_time", { ascending: false })

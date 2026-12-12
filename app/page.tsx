@@ -44,7 +44,7 @@ import { buildDivergenceRadar } from "@/lib/divergenceRadarContext";
 import { detectEscalationTriggers } from "@/lib/escalationContext";
 import { TRADINGVIEW_SIGNAL_FRESHNESS_HOURS } from "@/lib/tradingViewSignal";
 import { DEFAULT_SERIES_EXCHANGE } from "@/lib/exchanges";
-import { MTF_TIMEFRAMES, buildMtfDots, type MtfTimeframeDot } from "@/lib/mtfSignal";
+import { MTF_SELECT, MTF_TIMEFRAMES, buildMtfDots, type MtfTimeframeDot } from "@/lib/mtfSignal";
 import LivePriceDataProvider from "@/components/LivePriceDataProvider";
 import OiChangeCard from "@/components/OiChangeCard";
 import FundingRateCard from "@/components/FundingRateCard";
@@ -156,7 +156,7 @@ async function getLatestMtfDots(): Promise<MtfTimeframeDot[]> {
     MTF_TIMEFRAMES.map(async ({ interval }) => {
       const { data, error } = await supabase
         .from("market_features")
-        .select("interval, candle_open_time, structure_trend, adx_14")
+        .select(MTF_SELECT)
         .eq("symbol", "BTCUSDT")
         .eq("interval", interval)
         .order("candle_open_time", { ascending: false })

@@ -40,13 +40,19 @@ describe("headActionLine", () => {
 });
 
 describe("headFromSetup", () => {
-  it("folgt dem Setup-Rechner", async () => {
+  it("folgt dem Setup-Rechner, Farbe nach Richtung", async () => {
     const { headFromSetup } = await import("./headLine");
-    const v = (tone: "trade" | "wait" | "watch" | "stop", short: string, halfSize: string[] = []) => ({ verdict: { tone, short }, halfSize });
+    const v = (tone: "trade" | "wait" | "watch" | "stop", short: string, halfSize: string[] = [], side: "long" | "short" = "long") => ({
+      side,
+      verdict: { tone, short },
+      halfSize,
+    });
     expect(headFromSetup(undefined, "Über 60’000 Long")).toEqual({ text: "Über 60’000 Long", tone: "neutral" });
-    expect(headFromSetup(v("trade", "Long-Setup steht (9/10)"), null)).toEqual({ text: "Long-Setup steht (9/10)", tone: "ok" });
+    expect(headFromSetup(v("trade", "Long-Setup steht (9/10)"), null)).toEqual({ text: "Long-Setup steht (9/10)", tone: "long" });
+    expect(headFromSetup(v("trade", "Short-Setup steht (7/10)", [], "short"), null)).toEqual({ text: "Short-Setup steht (7/10)", tone: "short" });
     expect(headFromSetup(v("trade", "Long-Setup steht (9/10)", ["x"]), null)).toEqual({ text: "Long-Setup steht (9/10) · halbe Grösse", tone: "warn" });
-    expect(headFromSetup(v("stop", "Veto: CPI in 20 Min"), null).tone).toBe("stop");
+    expect(headFromSetup(v("stop", "Veto: CPI in 20 Min"), null)).toEqual({ text: "⛔ Veto: CPI in 20 Min", tone: "veto" });
     expect(headFromSetup(v("watch", "Long 59’000 beobachten (5/10)"), null).tone).toBe("warn");
+    expect(headFromSetup(v("wait", "Long-Idee 59’000: 2,1 % entfernt"), null).tone).toBe("neutral");
   });
 });

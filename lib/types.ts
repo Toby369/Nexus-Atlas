@@ -318,7 +318,11 @@ export interface MarketStateMatrix {
 export interface MarketFeaturesMtfRow {
   interval: string;
   candle_open_time: string;
-  structure_trend: "bullish" | "bearish" | "ranging" | null;
+  // Richtung seit 11.12.2026 aus Schluss/EMA50/EMA200 (dieselbe Regel wie
+  // die Trend-Regel, supabase/functions/_shared/trendRuleCore.ts).
+  close_price: number | null;
+  ema_50: number | null;
+  ema_200: number | null;
   adx_14: number | null;
 }
 

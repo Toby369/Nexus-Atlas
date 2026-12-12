@@ -11,6 +11,8 @@ import {
   planText,
   scenariosForAlarm,
   zonesFromOwn,
+  startZonesFromOwn,
+  planZoneKey,
   type DailyPlanData,
 } from "./dailyPlan";
 
@@ -116,6 +118,20 @@ describe("Hilfen", () => {
     expect(z[0]).toEqual({ role: "sell", lo: "81000", hi: "81300", note: "Range-Oberkante" });
     const unnamed = zonesFromOwn([{ price: 79400, lo: 79200, hi: 79600, label: null, source: "autark" }], 80500);
     expect(unnamed[0]).toMatchObject({ role: "buy", note: "aus AutarkTrade" });
+  });
+
+  it("Startzonen: die naechsten um den Kurs, je 3 darueber und darunter", () => {
+    const own = [86900, 65800, 62100, 61663, 52775, 51000, 47400, 47100, 46900, 46300, 45200, 44000, 41000, 35100].map((p) => ({
+      price: p, lo: p - 100, hi: p + 100, label: null, source: "autark",
+    }));
+    const z = startZonesFromOwn(own, 46700);
+    expect(z.map((x) => Number(x.lo) + 100)).toEqual([47400, 47100, 46900, 46300, 45200, 44000]);
+    expect(z.slice(0, 3).every((x) => x.role === "sell")).toBe(true);
+    expect(z.slice(3).every((x) => x.role === "buy")).toBe(true);
+    // Nur Zonen darueber: die andere Seite fuellt auf.
+    expect(startZonesFromOwn(own, 30000).length).toBe(6);
+    expect(startZonesFromOwn(own.slice(0, 4), 46700).length).toBe(4);
+    expect(planZoneKey({ lo: "47'300", hi: "47200" })).toBe("47200-47300");
   });
 
   it("20-Minuten-Ablauf: Schritt nach Zeit", () => {

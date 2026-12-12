@@ -6,7 +6,26 @@ import type { vetoSummary } from "./veto";
 // oder eine Warnung wird angehaengt. Farbe: grau warten, gruen Setup steht,
 // gelb Setup mit Warnung, rot Veto oder kein Trade.
 
-export type HeadTone = "neutral" | "ok" | "warn" | "stop";
+export type HeadTone = "neutral" | "ok" | "warn" | "stop" | "long" | "short" | "veto";
+
+/**
+ * Farbe einer Setup-Aussage (Toby 11.12.2026: "warum ist Short-Setup gruen?"):
+ * die Farbe folgt der Richtung, der Zustand steht im Text. Gruen = Long,
+ * rot = Short, gelb = Warnung, beobachten oder Veto, grau = warten.
+ */
+export function setupTone(
+  tone: "trade" | "wait" | "watch" | "stop",
+  side: "long" | "short" | undefined,
+  halfSize = false
+): HeadTone {
+  if (tone === "stop") return "veto";
+  if (tone === "watch") return "warn";
+  if (tone === "trade") return halfSize ? "warn" : side === "short" ? "short" : "long";
+  return "neutral";
+}
+
+/** Veto-Texte bekommen ein Zeichen, damit Gelb nicht wie eine blosse Warnung wirkt. */
+export const vetoText = (t: string) => (t.startsWith("⛔") ? t : `⛔ ${t}`);
 
 export function headActionLine(
   check: RuleCheckResult,
@@ -27,19 +46,11 @@ export function headActionLine(
  * Ohne Idee der Plan-Satz.
  */
 export function headFromSetup(
-  idea: { verdict: { tone: "trade" | "wait" | "watch" | "stop"; short: string }; halfSize: string[] } | undefined,
+  idea: { side?: "long" | "short"; verdict: { tone: "trade" | "wait" | "watch" | "stop"; short: string }; halfSize: string[] } | undefined,
   plan: string | null
 ): { text: string; tone: HeadTone } {
   if (!idea) return { text: plan ?? "Keine eigenen Zeichnungen in der Nähe", tone: "neutral" };
-  const half = idea.halfSize.length > 0 ? " · halbe Grösse" : "";
-  switch (idea.verdict.tone) {
-    case "trade":
-      return { text: idea.verdict.short + half, tone: half ? "warn" : "ok" };
-    case "stop":
-      return { text: idea.verdict.short, tone: "stop" };
-    case "watch":
-      return { text: idea.verdict.short, tone: "warn" };
-    default:
-      return { text: idea.verdict.short, tone: "neutral" };
-  }
+  const half = idea.verdict.tone === "trade" && idea.halfSize.length > 0;
+  const text = idea.verdict.tone === "stop" ? vetoText(idea.verdict.short) : idea.verdict.short + (half ? " · halbe Grösse" : "");
+  return { text, tone: setupTone(idea.verdict.tone, idea.side, half) };
 }
