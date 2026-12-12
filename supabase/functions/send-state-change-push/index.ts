@@ -25,6 +25,7 @@ import {
   type ZoneCandle,
   type ZoneTimeframe,
 } from "../_shared/zoneHistoryCore.ts";
+import { trendRuleChange, type FeatureEmaRow } from "../_shared/trendRuleCore.ts";
 
 // Push-Benachrichtigung bei Zustandswechsel (Nutzer-Wunsch: "ich moechte
 // sowas [grosse Bewegungen] davor oder waehrend dessen als Signal
@@ -54,6 +55,10 @@ import {
 //      Liste steht, aber NICHT in der vorherigen, loest eine eigene
 //      Meldung aus. Warnende Muster werden seit 12.09.2026 separat auf
 //      Pattern-NAME-Ebene behandelt.
+//
+// 11.12.2026 (Toby): Zustandswechsel und Einstiegsfilter-Uebergang pushen
+// nicht mehr (kein messbarer Nutzen). Ersatz: Trend-Regel-Push, sobald sich
+// die erlaubte Seite (EMA-Regel 1h + 4h) aendert, siehe trendRuleEvents.
 //
 // Body { test: true }: sendet sofort eine feste Test-Nachricht.
 //
@@ -87,37 +92,6 @@ const VAPID_SUBJECT = "mailto:nexus-atlas@example.com";
 // "high" stellt sofort zu. TTL 6 h: aeltere Marktmeldungen sind ohnehin
 // ueberholt, statt bis zu 4 Wochen (Standard) nachgeliefert zu werden.
 const PUSH_OPTIONS = { urgency: "high" as const, TTL: 6 * 60 * 60 };
-
-// Muss mit DIRECTIONAL_LABEL_CONFIDENCE_THRESHOLD in
-// lib/marketStateSummary.ts uebereinstimmen.
-const CONFIDENCE_THRESHOLD = 35;
-
-const STATE_LABELS_DE: Record<string, string> = {
-  BULLISH: "Bullisch",
-  BEARISH: "Bärisch",
-  NEUTRAL: "Neutral",
-  MIXED: "Gemischt",
-  INSUFFICIENT_DATA: "Unzureichende Daten",
-};
-
-// Faktoren aus compute-market-state, fuer die Erklaerung eines
-// Zustandswechsels.
-const FACTOR_LABELS_DE: Record<string, string> = {
-  structure: "Marktstruktur (1h)",
-  momentum: "Momentum (RSI/MACD)",
-  cvd: "Orderflow (CVD)",
-  oi_price: "Open Interest",
-  positioning: "Positionierung",
-  orderbook: "Orderbuch",
-  options: "Optionen (Put/Call)",
-  macro: "Makro",
-  funding: "Funding (Gegenindikator)",
-  sentiment: "Fear & Greed (Gegenindikator)",
-  trend_strength: "Trendstärke (ADX)",
-  trend_regime: "Trend (EMA50/EMA200)",
-  vwap_position: "Preis vs. VWAP",
-  basis: "Basis (Gegenindikator)",
-};
 
 // Die vier UEBRIGEN Risiko-Faktoren aus compute-market-state
 // ("warning_pattern" wird separat ueber market_states.patterns behandelt).
@@ -409,14 +383,6 @@ interface PushEvent {
   link?: string | null;
 }
 
-// Exakt dieselbe Ableitung wie lib/entryFilter.ts::deriveEntryFilter.
-function entryDirection(row: MarketStateRow | null): "long" | "short" | null {
-  const d = row?.mtf_alignment?.timeframes?.["4h"];
-  if (d === 1) return "long";
-  if (d === -1) return "short";
-  return null;
-}
-
 function fmtNum(value: unknown, digits: number): string {
   const n = Number(value);
   if (!Number.isFinite(n)) return "–";
@@ -506,18 +472,6 @@ async function sendEvent(
   if (error) console.error("push_messages insert:", error.message);
   const url = data?.id ? `/mitteilung/${data.id}` : link ?? "/";
   return await sendToAll(supabase, subs, { title: ev.title, body: ev.body, url });
-}
-
-function stateChangeDetails(latest: MarketStateRow): string[] {
-  const details: string[] = [];
-  const factors = latest.factors ?? {};
-  for (const [name, f] of Object.entries(factors)) {
-    if (f?.value === 1 || f?.value === -1) {
-      details.push(`${FACTOR_LABELS_DE[name] ?? name}: ${directionWord(f.value)}`);
-    }
-  }
-  details.push(`Summe ${latest.score > 0 ? "+" : ""}${latest.score}, Verlässlichkeit ${Math.round(latest.confidence)}/100`);
-  return details;
 }
 
 async function riskFactorDetails(
@@ -732,6 +686,78 @@ async function planIdeaEvents(supabase: ReturnType<typeof createClient>, nowMs: 
         link: "/lernen",
       };
     });
+}
+
+// Trend-Regel (Toby 11.12.2026): ersetzt "Zustandswechsel" und
+// "Einstiegsfilter". Einmal pro Stunde (erster Lauf nach dem 1h-Schluss):
+// Aendert sich die erlaubte Seite (Long / Short / kein Trade) nach Schluss >
+// EMA50 > EMA200 auf 1h und 4h, ein Push. Dieselbe Regel wie die
+// Leitaussage im Dashboard (_shared/trendRuleCore.ts). Dedupe ueber
+// push_messages (kind "trend_rule", Schluessel in details[0]).
+// Abfragen pro Stunde: 2, bei einem Wechsel 3.
+const TREND_RULE_EXPLANATION =
+  "Deine Trend-Regel: Long nur, wenn der 1h- und der 4h-Trend steigen, Short nur, wenn beide fallen, sonst kein Trade. " +
+  "Trend heisst: Schluss über EMA50 über EMA200 (steigend) oder Schluss unter EMA50 unter EMA200 (fallend), sonst unklar. " +
+  "Diese Meldung kommt nur, wenn sich die erlaubte Seite mit dem letzten 1h-Schluss geändert hat. " +
+  "Sie ist kein Einstieg: Den liefert dein Setup an einer Zone. Keine Anlageberatung.";
+
+const SIDE_DE: Record<string, string> = { long: "Long erlaubt", short: "Short erlaubt" };
+
+async function trendRuleEvents(supabase: ReturnType<typeof createClient>, nowMs: number): Promise<PushEvent[]> {
+  if (new Date(nowMs).getUTCMinutes() >= 15) return [];
+  const load = (interval: "1h" | "4h", n: number) =>
+    supabase
+      .from("market_features")
+      .select("candle_open_time, close_price, ema_50, ema_200")
+      .eq("symbol", "BTCUSDT")
+      .eq("interval", interval)
+      .order("candle_open_time", { ascending: false })
+      .limit(n);
+  const [r1, r4] = await Promise.all([load("1h", 2), load("4h", 3)]);
+  if (r1.error || r4.error) {
+    console.error("market_features (Trend-Regel):", r1.error?.message ?? r4.error?.message);
+    return [];
+  }
+  const change = trendRuleChange((r1.data ?? []) as FeatureEmaRow[], (r4.data ?? []) as FeatureEmaRow[]);
+  // Nur die gerade geschlossene Kerze melden, nichts Altes nachliefern.
+  if (!change || nowMs - Date.parse(change.closeIso) > 2 * 60 * MINUTE_MS) return [];
+
+  const { data: sent } = await supabase
+    .from("push_messages")
+    .select("details")
+    .eq("kind", "trend_rule")
+    .gte("created_at", new Date(nowMs - 24 * 60 * MINUTE_MS).toISOString());
+  const already = ((sent ?? []) as { details: unknown }[]).some(
+    (r) => Array.isArray(r.details) && String(r.details[0]) === change.key
+  );
+  if (already) return [];
+
+  const label = (s: "long" | "short" | null) => (s ? SIDE_DE[s] : "kein Trade");
+  const time = new Intl.DateTimeFormat("de-CH", {
+    timeZone: DISPLAY_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(change.closeIso));
+  const title = change.after
+    ? `Nexus Atlas — Trend-Regel: jetzt ${SIDE_DE[change.after]}`
+    : "Nexus Atlas — Trend-Regel: jetzt kein Trade";
+  return [
+    {
+      kind: "trend_rule",
+      title,
+      body: `1h ${change.trend1h}, 4h ${change.trend4h} (Kerze bis ${time} Uhr). Vorher: ${label(change.before)}.`,
+      explanation: TREND_RULE_EXPLANATION,
+      details: [
+        change.key,
+        `Vorher: ${label(change.before)}`,
+        `Jetzt: ${label(change.after)}`,
+        `1h ${change.trend1h} · 4h ${change.trend4h}`,
+        `Kerze bis ${time} Uhr`,
+      ],
+      link: "/",
+    },
+  ];
 }
 
 // Ausgeblendete Zonen (Toby 04.12.2026): alte Zonen blendet Toby in
@@ -1008,44 +1034,10 @@ Deno.serve(async (req: Request) => {
   if (!statesError && states && states.length >= 2) {
     const [latest, previous] = states as unknown as MarketStateRow[];
 
-    // 1) Zustandswechsel -- nur, wenn die neue Richtung auch auf der
-    // Kachel als solche sichtbar waere (Confidence >= CONFIDENCE_THRESHOLD).
-    const isDirectional =
-      (latest.overall_state === "BULLISH" || latest.overall_state === "BEARISH") &&
-      latest.confidence >= CONFIDENCE_THRESHOLD;
-    if (latest.overall_state !== previous.overall_state && isDirectional) {
-      const fromLabel = STATE_LABELS_DE[previous.overall_state] ?? previous.overall_state;
-      const toLabel = STATE_LABELS_DE[latest.overall_state] ?? latest.overall_state;
-      events.push({
-        kind: "state_change",
-        title: `Nexus Atlas — ${toLabel}`,
-        body: `Zustandswechsel: ${fromLabel} → ${toLabel} (Confidence ${Math.round(latest.confidence)}/100)`,
-        explanation:
-          "Die Marktlage fasst 14 Faktoren zusammen (Struktur, Momentum, Orderflow, Open Interest, Positionierung, Orderbuch, Optionen, Makro, Funding, Fear & Greed, Trendstärke, Trend, VWAP, Basis). " +
-          "Jeder Faktor zählt +1 (bullisch), 0 oder −1 (bärisch). Ab einer Summe von +3 gilt die Lage als bullisch, ab −3 als bärisch. " +
-          "Gemeldet wird nur, wenn die Verlässlichkeit mindestens 35/100 beträgt. Unten stehen die Faktoren, die gerade eine Richtung zeigen. Beschreibung der aktuellen Lage, kein Handelssignal.",
-        details: stateChangeDetails(latest),
-      });
-    }
-
-    // 2) Einstiegsfilter-Uebergang
-    const prevDir = entryDirection(previous);
-    const currDir = entryDirection(latest);
-    if (currDir !== null && currDir !== prevDir) {
-      const dirLabelDe = currDir === "long" ? "Long" : "Short";
-      events.push({
-        kind: "entry_filter",
-        title: `Nexus Atlas — Einstiegsfilter ${dirLabelDe}`,
-        body: `4h-Struktur zeigt jetzt ${currDir === "long" ? "long" : "short"} -- Einstiegsfilter bestätigt.`,
-        explanation:
-          "Der Einstiegsfilter schaut auf die Marktstruktur im 4-Stunden-Chart: Höhere Hochs und höhere Tiefs heissen long, tiefere Hochs und tiefere Tiefs short. " +
-          "Er sagt, in welche Richtung Trades eher mit dem übergeordneten Trend laufen. Er ist kein Einstiegssignal an sich: Den Einstieg liefert das eigene Setup.",
-        details: [
-          `4h-Struktur vorher: ${prevDir === "long" ? "long" : prevDir === "short" ? "short" : "neutral/keine Daten"}`,
-          `4h-Struktur jetzt: ${dirLabelDe.toLowerCase()}`,
-        ],
-      });
-    }
+    // 1) Zustandswechsel und 2) Einstiegsfilter-Uebergang: seit 11.12.2026
+    // entfernt (Toby: "eine Leitaussage"). Beide hatten keinen messbaren
+    // Nutzen (docs/research/PUSH-QUALITAET_2026-11-15.md, Auswertung vom
+    // 11.12.2026). Ersatz: Trend-Regel-Push (trendRuleEvents).
 
     // 3a) Warnende Muster -- Crossing auf Pattern-NAME-Ebene.
     const prevPatternNames = new Set((previous.patterns ?? []).map((p) => p.name));
@@ -1146,6 +1138,13 @@ Deno.serve(async (req: Request) => {
     events.push(...(await planIdeaEvents(supabase, nowMs)));
   } catch (err) {
     console.error("Tagesplan-Ideen:", err instanceof Error ? err.message : String(err));
+  }
+
+  // 6d) Trend-Regel: erlaubte Seite hat gewechselt, siehe trendRuleEvents.
+  try {
+    events.push(...(await trendRuleEvents(supabase, nowMs)));
+  } catch (err) {
+    console.error("Trend-Regel:", err instanceof Error ? err.message : String(err));
   }
 
   // 6b) Ausgeblendete Zonen in Reichweite, siehe hiddenZoneEvents.

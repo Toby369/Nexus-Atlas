@@ -11,6 +11,10 @@
 // Journal) -- er bleibt Selbstkontrolle.
 
 import type { Candle } from "@/lib/candles";
+import { allowedSide, trendFromEma, type Side, type Trend } from "../supabase/functions/_shared/trendRuleCore";
+
+export { allowedSide, allowedSideLabel, trendFromEma } from "../supabase/functions/_shared/trendRuleCore";
+export type { Side, Trend } from "../supabase/functions/_shared/trendRuleCore";
 
 /** Erster Tag des Tests (Schweizer Zeit). Trades davor zaehlen nicht. */
 export const TREND_RULE_START = "2026-12-07";
@@ -23,8 +27,6 @@ export const TREND_RULE_CHECKLIST = [
   "Ziel steht fest; ich steige nur bei Stop oder Ziel aus",
 ];
 
-export type Trend = "steigend" | "fallend" | "unklar";
-export type Side = "long" | "short";
 
 const EMA_FAST = 50;
 const EMA_SLOW = 200;
@@ -50,16 +52,7 @@ export function trendAt(candles: Candle[], atMs: number, stepMs: number): Trend 
   const close = closes[closes.length - 1];
   const fast = ema(closes, EMA_FAST);
   const slow = ema(closes, EMA_SLOW);
-  if (close > fast && fast > slow) return "steigend";
-  if (close < fast && fast < slow) return "fallend";
-  return "unklar";
-}
-
-/** Welche Richtung die Regel gerade erlaubt. */
-export function allowedSide(t1h: Trend, t4h: Trend): Side | null {
-  if (t1h === "steigend" && t4h === "steigend") return "long";
-  if (t1h === "fallend" && t4h === "fallend") return "short";
-  return null;
+  return trendFromEma(close, fast, slow);
 }
 
 export interface RuleTradeInput {

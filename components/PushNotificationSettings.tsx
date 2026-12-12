@@ -174,8 +174,8 @@ export default function PushNotificationSettings() {
       {error && <span className="text-xs text-down">{error}</span>}
 
       <p className="text-xs text-text-faint pt-1">
-        Benachrichtigt bei Zustandswechsel der Gesamteinschätzung (z.B. Mixed → Bullisch), bei
-        neuem/gewechseltem Einstiegsfilter-Setup (4h-Struktur long/short) und bei neu
+        Benachrichtigt, wenn deine Trend-Regel die Seite wechselt (Long erlaubt, Short erlaubt oder
+        kein Trade), wenn eine Idee aus deinem Tagesplan auslöst, bei Zonen in Reichweite und bei neu
         aufgetretenen Risiko-Faktoren (z.B. Funding-Extrem, erhöhte Volatilität) — jeweils nur
         beim Übergang, nicht wiederholt solange der Zustand anhält. Kein Handelssignal, keine
         Anlageberatung.

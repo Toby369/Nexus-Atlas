@@ -67,7 +67,11 @@ export interface DailyPlanData {
 }
 
 export const MIN_CRV = 1.5;
-export const MAX_ZONES = 6;
+// 11.12.2026 (Toby: "weshalb kann ich nicht alle meine Zonen auswaehlen?"):
+// Zum Start nimmt der Plan die PLAN_START_ZONES naechsten Zonen um den Kurs;
+// weitere lassen sich bis MAX_ZONES aus AutarkTrade dazunehmen.
+export const MAX_ZONES = 10;
+export const PLAN_START_ZONES = 6;
 export const MAX_SCENARIOS = 4;
 export const MAX_PHOTOS = 3;
 /** Gueltiger Foto-Pfad im Bucket; alles andere verwirft normalizePlan. */
@@ -188,6 +192,32 @@ export function zonesFromOwn(zones: OwnZoneInput[], price: number | null): PlanZ
         note: z.label || (z.source === "autark" ? "aus AutarkTrade" : "eigene Zone"),
       };
     });
+}
+
+/** Schluessel einer Zone fuer Vergleiche (gerundeter Bereich). */
+export function planZoneKey(z: { lo: string; hi: string }): string {
+  const a = num(z.lo);
+  const b = num(z.hi);
+  return a === null || b === null ? "" : `${Math.round(Math.min(a, b))}-${Math.round(Math.max(a, b))}`;
+}
+
+/**
+ * Die n Zonen am naechsten zum Kurs, wenn moeglich je zur Haelfte darueber und
+ * darunter (fehlt eine Seite, fuellt die andere auf), von oben nach unten.
+ * Ohne Kurs die ersten n wie zonesFromOwn. Vorher (bis 11.12.2026) waren es die
+ * n hoechsten, bei fallendem Kurs fehlten so gerade die Zonen am Kurs.
+ */
+export function startZonesFromOwn(zones: OwnZoneInput[], price: number | null, n = PLAN_START_ZONES): PlanZone[] {
+  const all = zonesFromOwn(zones, price);
+  if (price === null) return all.slice(0, n);
+  const mid = (z: PlanZone) => ((num(z.lo) ?? 0) + (num(z.hi) ?? 0)) / 2;
+  const above = all.filter((z) => mid(z) >= price).sort((a, b) => mid(a) - mid(b));
+  const below = all.filter((z) => mid(z) < price).sort((a, b) => mid(b) - mid(a));
+  const half = Math.ceil(n / 2);
+  let takeAbove = Math.min(above.length, half);
+  const takeBelow = Math.min(below.length, n - takeAbove);
+  takeAbove = Math.min(above.length, n - takeBelow);
+  return [...above.slice(0, takeAbove), ...below.slice(0, takeBelow)].sort((a, b) => mid(b) - mid(a));
 }
 
 const TREND_TEXT: Record<Trend, string> = {
