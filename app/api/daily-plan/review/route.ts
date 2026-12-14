@@ -4,7 +4,7 @@ import { loadReview } from "@/lib/planReview";
 import { planStats } from "@/lib/planOutcome";
 
 // GET /api/daily-plan/review?from=JJJJ-MM-TT&to=JJJJ-MM-TT (Toby 04.12.2026)
-// -> je Tag: Plan, Auswertung der Szenarien an den Kursen (auch ohne Trade)
+// -> je Tag: Plan, Ideen mit Stand der Auswertung (plan_ideas, auch ohne Trade)
 //    und die Trades aus AutarkTrade mit Zuordnung zum Plan; dazu die Statistik.
 //
 // PRIVAT: enthaelt Trades und PnL. Auth: proxy.ts sperrt jede /api/*-Route
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, error: `Höchstens ${MAX_DAYS} Tage.` }, { status: 400 });
   }
   try {
-    const days = await loadReview(getSupabaseAdmin(), from, to, Date.now());
+    const days = await loadReview(getSupabaseAdmin(), from, to);
     return NextResponse.json(
       { success: true, days, stats: planStats(days) },
       { headers: { "Cache-Control": "private, no-store" } }

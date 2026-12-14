@@ -20,7 +20,20 @@ export interface PlanZone {
   note: string;
 }
 
+export type InvalidTf = "1h" | "4h" | "1d";
+export const INVALID_TF_OPTIONS: InvalidTf[] = ["1h", "4h", "1d"];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function newIdeaId(): string {
+  return crypto.randomUUID();
+}
+
 export interface Scenario {
+  /**
+   * Feste Kennung der Idee (Toby 13.12.2026, Ideen ohne Zeitverfall). Die Idee
+   * lebt in plan_ideas ueber den Tag hinaus; die Kennung verbindet beide.
+   */
+  id?: string;
   dir: Direction;
   /** "Meine Idee" frei formuliert (Toby 04.12.2026, Ideen-Karte). */
   idea?: string;
@@ -30,7 +43,15 @@ export interface Scenario {
   entry: string;
   stop: string;
   target: string;
+  /** Freie Notiz zur Ungueltigkeit (prueft Nexus nicht). */
   invalid: string;
+  /**
+   * Ungueltig-Marke (optional): Schliesst eine Kerze im Zeitrahmen invalidTf
+   * jenseits davon (Long: darunter, Short: darueber), bevor der Einstieg kam,
+   * endet die Idee als "ungueltig" (mit Push).
+   */
+  invalidAt?: string;
+  invalidTf?: InvalidTf;
   /**
    * Wann Richtung, Einstieg, Stop oder Ziel zuletzt geaendert wurden (ISO).
    * Setzt nur der Server beim Speichern (lib/planOutcome.ts stampScenarios);
@@ -91,7 +112,26 @@ export function defaultConfirm(dir: Direction): string {
 }
 
 export function newScenario(dir: Direction): Scenario {
-  return { dir, idea: "", zone: "", confirm: defaultConfirm(dir), entry: "", stop: "", target: "", invalid: "" };
+  return {
+    id: newIdeaId(),
+    dir,
+    idea: "",
+    zone: "",
+    confirm: defaultConfirm(dir),
+    entry: "",
+    stop: "",
+    target: "",
+    invalid: "",
+    invalidAt: "",
+    invalidTf: "4h",
+  };
+}
+
+/** Ungueltig-Marke als Text, z. B. "4H-Schluss über 81'300" (leer ohne Marke). */
+export function invalidText(sc: Scenario): string {
+  const at = num(sc.invalidAt);
+  if (at === null) return "";
+  return `${(sc.invalidTf ?? "4h").toUpperCase()}-Schluss ${sc.dir === "long" ? "unter" : "über"} ${fmt(at)}`;
 }
 
 /** Neuer Tag: Zonen vom Vortag uebernehmen (morgens nur pruefen, nicht neu zeichnen). */
@@ -355,7 +395,8 @@ export function planText(dateIso: string, plan: DailyPlanData): string {
     if (c.zone) lines.push(`  WENN Preis an ${zoneLabel(c.zone)}`);
     lines.push(`  UND  ${sc.confirm || "(Bestätigung)"}`);
     lines.push(`  DANN Einstieg ${fmt(num(sc.entry))}  Stop ${fmt(num(sc.stop))}  Ziel ${fmt(num(sc.target))}`);
-    if (sc.invalid) lines.push(`  UNGÜLTIG wenn ${sc.invalid}`);
+    if (invalidText(sc)) lines.push(`  UNGÜLTIG wenn ${invalidText(sc)} (vor dem Einstieg)`);
+    if (sc.invalid) lines.push(`  NOTIZ ${sc.invalid}`);
     lines.push("");
   });
   lines.push(`KEIN TRADE: ${plan.notrade || noTradeSuggestion(plan) || "(eintragen)"}`);
@@ -391,8 +432,18 @@ export function normalizePlan(raw: unknown): DailyPlanData {
       ? r.photos.filter((p): p is string => typeof p === "string" && PHOTO_PATH_RE.test(p)).slice(0, MAX_PHOTOS)
       : [],
     zones: Array.isArray(r.zones) ? r.zones.slice(0, MAX_ZONES) : base.zones,
-    scens: Array.isArray(r.scens) ? r.scens.slice(0, MAX_SCENARIOS) : base.scens,
+    scens: Array.isArray(r.scens) ? r.scens.slice(0, MAX_SCENARIOS).map(normalizeScenario) : base.scens,
   };
+}
+
+/** Kennung und Ungueltig-Marke ergaenzen (aeltere Plaene haben beides nicht). */
+function normalizeScenario(raw: Scenario): Scenario {
+  const sc = { ...raw };
+  if (typeof sc.id !== "string" || !UUID_RE.test(sc.id)) sc.id = newIdeaId();
+  if (typeof sc.invalidAt !== "string") sc.invalidAt = "";
+  if (!INVALID_TF_OPTIONS.includes(sc.invalidTf as InvalidTf)) sc.invalidTf = "4h";
+  if (typeof sc.invalid !== "string") sc.invalid = "";
+  return sc;
 }
 
 /** Toleranz, mit der ein Alarm-Preis einer Szenario-Zone zugeordnet wird (0,3 %). */
