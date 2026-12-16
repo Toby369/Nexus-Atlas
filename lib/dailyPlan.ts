@@ -187,8 +187,25 @@ export function resolvedZones(plan: DailyPlanData): ResolvedZone[] {
     .sort((x, y) => y.hi - x.hi);
 }
 
+/**
+ * Level = Zone ohne Breite (in AutarkTrade eine Horizontale oder ein
+ * horizontaler Strahl, Toby 16.12.2026: "ich brauche auch die Levels zur
+ * Auswahl"). Kommt ueber autark-sync mit von = bis.
+ */
+export function isLevel(z: { lo: number | string | null; hi: number | string | null }): boolean {
+  const a = typeof z.lo === "number" ? z.lo : num(z.lo);
+  const b = typeof z.hi === "number" ? z.hi : num(z.hi);
+  return a !== null && b !== null && Math.round(a) === Math.round(b);
+}
+
+/** "R 81'000–81'300 (Name)" fuer Zonen, "R Level 79'600 (Name)" fuer Levels. */
+export function zoneText(role: ZoneRole, lo: number | null, hi: number | null, note: string): string {
+  const where = isLevel({ lo, hi }) ? `Level ${fmt(lo)}` : `${fmt(lo)}–${fmt(hi)}`;
+  return `${role === "sell" ? "R" : "S"} ${where}${note ? ` (${note})` : ""}`;
+}
+
 export function zoneLabel(z: ResolvedZone): string {
-  return `${z.role === "sell" ? "R" : "S"} ${fmt(z.lo)}–${fmt(z.hi)}${z.note ? ` (${z.note})` : ""}`;
+  return zoneText(z.role, z.lo, z.hi, z.note);
 }
 
 export function nearestPlanZones(plan: DailyPlanData): {

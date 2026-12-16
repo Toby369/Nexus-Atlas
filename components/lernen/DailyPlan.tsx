@@ -26,6 +26,8 @@ import {
   resolvedZones,
   trendText,
   zoneLabel,
+  zoneText,
+  isLevel,
   scenariosForAlarm,
   zonesFromOwn,
   startZonesFromOwn,
@@ -587,7 +589,7 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
           <Step n={3} title="Zonen (4H + Fixed Range Volume)" minutes={5} active={activeStep === 2}>
             <p className="text-[11px] text-text-faint">
               Bestehende Zonen prüfen, nicht alles neu zeichnen. Zum Start die {PLAN_START_ZONES} nächsten um den Kurs, höchstens{" "}
-              {MAX_ZONES}, benannt nach ihrer heutigen Rolle. Weitere Zonen kannst du bei der Idee unter „An welcher Zone?“ dazunehmen.
+              {MAX_ZONES}, benannt nach ihrer heutigen Rolle. Levels (Horizontalen aus AutarkTrade) stehen hier als Zone mit von = bis. Weitere Zonen und Levels kannst du bei der Idee unter „An welcher Zone oder welchem Level?“ dazunehmen.
             </p>
             <div className="space-y-1.5">
               {plan.zones.map((z, i) => (
@@ -899,7 +901,7 @@ function ScenarioEditor({
             : ""}
         </p>
       )}
-      <Q label="An welcher Zone? (optional)">
+      <Q label="An welcher Zone oder welchem Level? (optional)">
         <select
           id={`dp-sc-zone-${index}`}
           value={sc.zone}
@@ -912,7 +914,7 @@ function ScenarioEditor({
           }}
           className={`${inputCls} w-full`}
         >
-          <option value="">Zone wählen</option>
+          <option value="">Zone oder Level wählen</option>
           <optgroup label="Im Plan">
             {zones.map((z) => (
               <option key={z.index} value={String(z.index)}>
@@ -920,15 +922,25 @@ function ScenarioEditor({
               </option>
             ))}
           </optgroup>
-          {moreZones.length > 0 && (
-            <optgroup label={plan.zones.length >= MAX_ZONES ? `Weitere Zonen (Plan voll: ${MAX_ZONES})` : "Weitere Zonen aus AutarkTrade"}>
-              {moreZones.map((z, k) => (
-                <option key={`more-${k}`} value={`more:${k}`} disabled={plan.zones.length >= MAX_ZONES}>
-                  {`${z.role === "sell" ? "R" : "S"} ${fmt(num(z.lo))}–${fmt(num(z.hi))}${z.note ? ` (${z.note})` : ""}`}
-                </option>
-              ))}
-            </optgroup>
-          )}
+          {(
+            [
+              ["Zonen", false],
+              ["Levels", true],
+            ] as const
+          ).map(([name, levels]) => {
+            const items = moreZones.map((z, k) => ({ z, k })).filter(({ z }) => isLevel(z) === levels);
+            if (!items.length) return null;
+            const full = plan.zones.length >= MAX_ZONES;
+            return (
+              <optgroup key={name} label={full ? `Weitere ${name} (Plan voll: ${MAX_ZONES})` : `Weitere ${name} aus AutarkTrade`}>
+                {items.map(({ z, k }) => (
+                  <option key={`more-${k}`} value={`more:${k}`} disabled={full}>
+                    {zoneText(z.role, num(z.lo), num(z.hi), z.note)}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
         </select>
       </Q>
       <Q label="Bestätigung (optional)">

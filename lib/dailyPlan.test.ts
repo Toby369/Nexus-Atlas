@@ -183,3 +183,23 @@ describe("normalizePlan: Fotos", () => {
     expect(normalizePlan({}).photos).toEqual([]);
   });
 });
+
+describe("Levels aus AutarkTrade", () => {
+  it("erkennt Levels (von = bis) und beschriftet sie", async () => {
+    const { isLevel, zoneText, zonesFromOwn } = await import("./dailyPlan");
+    const own = zonesFromOwn(
+      [
+        { price: 46182.9, lo: 46182.9, hi: 46182.9, label: "Nackenlinie", source: "autark" },
+        { price: 47649.6, lo: 47569.5, hi: 47729.7, label: "1h, zone", source: "autark" },
+      ],
+      47000
+    );
+    expect(own.map((z) => isLevel(z))).toEqual([false, true]);
+    expect(zoneText("buy", 46183, 46183, "Nackenlinie")).toBe("S Level 46’183 (Nackenlinie)".replace("’", fmtSep()));
+    expect(zoneText("sell", 47570, 47730, "")).toMatch(/^R 47.570–47.730$/);
+  });
+});
+
+function fmtSep(): string {
+  return (1000).toLocaleString("de-CH").charAt(1);
+}
