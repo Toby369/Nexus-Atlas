@@ -26,6 +26,8 @@ import {
   resolvedZones,
   trendText,
   zoneLabel,
+  zoneText,
+  isLevel,
   scenariosForAlarm,
   zonesFromOwn,
   startZonesFromOwn,
@@ -37,9 +39,12 @@ import {
   type OiMove,
   type PlanZone,
   type Scenario,
+  INVALID_TF_OPTIONS,
+  type InvalidTf,
 } from "@/lib/dailyPlan";
-import { OUTCOME_LABEL, type ScenarioOutcome } from "@/lib/planOutcome";
+import { IDEA_LABEL, IDEA_TONE, PLAN_IDEA_SELECT, parseIdeaRow, type PlanIdeaRow } from "@/lib/planIdeas";
 import PlanPhotos from "@/components/lernen/PlanPhotos";
+import OpenIdeas from "@/components/lernen/OpenIdeas";
 
 // Tagesplan: fester Morgen-Ablauf (20 Min.) mit Wenn-Dann-Plan am Ende.
 // Ein Plan pro Tag in daily_plans; Lesen per Anon-Key, Schreiben ueber
@@ -74,16 +79,14 @@ interface AutarkAlarm {
 
 const ALARM_REFRESH_MS = 60_000;
 
-/** Auswertung der Ideen eines Tages an den Kursen (GET /api/daily-plan/review). */
-async function fetchOutcomes(day: string): Promise<Map<string, ScenarioOutcome>> {
-  try {
-    const res = await fetch(`/api/daily-plan/review?from=${day}&to=${day}`, { cache: "no-store" });
-    const json = await res.json();
-    const outcomes: ScenarioOutcome[] = json?.days?.[0]?.outcomes ?? [];
-    return new Map(outcomes.map((o) => [o.letter, o]));
-  } catch {
-    return new Map();
-  }
+/**
+ * Ideen mit Stand der Auswertung (plan_ideas, Ideen ohne Zeitverfall seit
+ * 13.12.2026). Die Edge Function rechnet sie alle 15 Min an den Kursen weiter.
+ */
+async function fetchIdeas(): Promise<PlanIdeaRow[] | null> {
+  const { data, error } = await supabase.from("plan_ideas").select(PLAN_IDEA_SELECT).order("set_at", { ascending: false }).limit(500);
+  if (error) return null;
+  return (data ?? []).map((r) => parseIdeaRow(r as Record<string, unknown>));
 }
 
 function zurichDay(iso: string): string {
@@ -224,6 +227,14 @@ function Q({ label, children, hint }: { label: string; children: ReactNode; hint
   );
 }
 
+const IDEA_TONE_CLASS = {
+  up: "text-up",
+  down: "text-down",
+  accent: "text-accent",
+  warn: "text-warn",
+  faint: "text-text-muted",
+} as const;
+
 const inputCls = "bg-surface border border-border rounded-md px-2 py-1 text-sm text-text min-w-0";
 const numCls = `${inputCls} font-mono w-28`;
 
@@ -242,22 +253,26 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
   // nie unter einem inzwischen gewaehlten anderen Datum.
   const planDate = useRef(date);
   const [alarms, setAlarms] = useState<AutarkAlarm[]>([]);
-  const [outcomes, setOutcomes] = useState<Map<string, ScenarioOutcome>>(new Map());
+  const [ideas, setIdeas] = useState<PlanIdeaRow[]>([]);
+  const [ideasNow, setIdeasNow] = useState(0);
 
-  // Auswertung beim Tageswechsel und alle paar Minuten (Kerzen kommen laufend).
+  const loadIdeas = useCallback(async () => {
+    const rows = await fetchIdeas();
+    if (rows) {
+      setIdeas(rows);
+      setIdeasNow(Date.now());
+    }
+  }, []);
+
+  // Stand der Ideen beim Start und alle paar Minuten (die Auswertung laeuft alle 15 Min).
   useEffect(() => {
-    let cancelled = false;
-    const load = () =>
-      fetchOutcomes(date).then((o) => {
-        if (!cancelled) setOutcomes(o);
-      });
-    load();
-    const stop = setVisibleInterval(load, 5 * ALARM_REFRESH_MS);
+    const first = setTimeout(loadIdeas, 0);
+    const stop = setVisibleInterval(loadIdeas, 5 * ALARM_REFRESH_MS);
     return () => {
-      cancelled = true;
+      clearTimeout(first);
       stop();
     };
-  }, [date]);
+  }, [loadIdeas]);
 
   useEffect(() => {
     let cancelled = false;
@@ -342,15 +357,13 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
         setStatus(res.ok && json.success ? "Gespeichert." : `Nicht gespeichert: ${json.error ?? res.status}`);
         if (res.ok) {
           loadHistory();
-          fetchOutcomes(d).then((o) => {
-            if (planDate.current === d) setOutcomes(o);
-          });
+          loadIdeas();
         }
       } catch {
         setStatus("Nicht gespeichert: keine Verbindung.");
       }
     },
-    [loadHistory]
+    [loadHistory, loadIdeas]
   );
 
   // Automatisch speichern, kurz nach der letzten Aenderung.
@@ -441,6 +454,7 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="space-y-3 min-w-0">
+          <OpenIdeas ideas={ideas} currentDate={date} price={live.price ?? price} nowMs={ideasNow} onChanged={loadIdeas} />
           <section className="rounded-md border border-accent/40 bg-surface-raised p-3 space-y-2.5">
             <div className="flex items-baseline justify-between gap-2">
               <p className="text-sm font-medium text-text">Plan schreiben</p>
@@ -457,17 +471,18 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
               />
             </Q>
             <p className="text-[11px] text-text-faint">
-              Eine Idee kommt auf den Plan, wenn das Chance-Risiko mindestens 1,5 ist. Ab dem Speichern prüft Nexus sie an den Kursen:
-              Einstieg berührt, dann Ziel oder Stop zuerst.
+              Eine Idee kommt auf den Plan, wenn das Chance-Risiko mindestens 1,5 ist. Ab dem Speichern prüft Nexus sie an den Kursen,
+              auch über diesen Tag hinaus: Einstieg berührt, dann Ziel oder Stop zuerst. Sie endet nur durch den Markt (verpasst,
+              ungültig, Ziel, Stop) oder wenn du sie streichst; offene Ideen stehen danach oben unter „Offene Ideen“.
             </p>
             {plan.scens.map((sc, i) => (
               <ScenarioEditor
-                key={i}
+                key={sc.id ?? i}
                 letter={SCENARIO_LETTERS[i]}
                 plan={plan}
                 sc={sc}
                 index={i}
-                outcome={outcomes.get(SCENARIO_LETTERS[i]) ?? null}
+                outcome={ideas.find((r) => r.id === sc.id) ?? null}
                 moreZones={zonesFromOwn(ownZones, price).filter((z) => !plan.zones.some((p) => planZoneKey(p) === planZoneKey(z)))}
                 onPickMoreZone={(z) => {
                   if (plan.zones.length >= MAX_ZONES) return;
@@ -574,7 +589,7 @@ export default function DailyPlan({ live }: { live: DailyPlanLive }) {
           <Step n={3} title="Zonen (4H + Fixed Range Volume)" minutes={5} active={activeStep === 2}>
             <p className="text-[11px] text-text-faint">
               Bestehende Zonen prüfen, nicht alles neu zeichnen. Zum Start die {PLAN_START_ZONES} nächsten um den Kurs, höchstens{" "}
-              {MAX_ZONES}, benannt nach ihrer heutigen Rolle. Weitere Zonen kannst du bei der Idee unter „An welcher Zone?“ dazunehmen.
+              {MAX_ZONES}, benannt nach ihrer heutigen Rolle. Levels (Horizontalen aus AutarkTrade) stehen hier als Zone mit von = bis. Weitere Zonen und Levels kannst du bei der Idee unter „An welcher Zone oder welchem Level?“ dazunehmen.
             </p>
             <div className="space-y-1.5">
               {plan.zones.map((z, i) => (
@@ -820,7 +835,7 @@ function ScenarioEditor({
   plan: DailyPlanData;
   sc: Scenario;
   index: number;
-  outcome: ScenarioOutcome | null;
+  outcome: PlanIdeaRow | null;
   /** Zonen aus AutarkTrade, die (noch) nicht im Plan stehen. */
   moreZones: PlanZone[];
   onPickMoreZone: (z: PlanZone) => void;
@@ -878,13 +893,15 @@ function ScenarioEditor({
           </label>
         ))}
       </div>
-      {outcome && outcome.state !== "unrated" && (
-        <p className={`text-[11px] ${outcome.state === "target" ? "text-up" : outcome.state === "stop" ? "text-down" : "text-text-muted"}`}>
-          Prüfung an den Kursen: {OUTCOME_LABEL[outcome.state]}
-          {typeof outcome.r === "number" ? ` · ${outcome.r > 0 ? "+" : ""}${fmt(outcome.r, 1)} R` : ""}
+      {outcome && (
+        <p className={`text-[11px] ${IDEA_TONE_CLASS[IDEA_TONE[outcome.state]]}`}>
+          Prüfung an den Kursen: {IDEA_LABEL[outcome.state]}
+          {typeof outcome.r === "number" && (outcome.state === "target" || outcome.state === "stop")
+            ? ` · ${outcome.r > 0 ? "+" : ""}${fmt(outcome.r, 1)} R`
+            : ""}
         </p>
       )}
-      <Q label="An welcher Zone? (optional)">
+      <Q label="An welcher Zone oder welchem Level? (optional)">
         <select
           id={`dp-sc-zone-${index}`}
           value={sc.zone}
@@ -897,7 +914,7 @@ function ScenarioEditor({
           }}
           className={`${inputCls} w-full`}
         >
-          <option value="">Zone wählen</option>
+          <option value="">Zone oder Level wählen</option>
           <optgroup label="Im Plan">
             {zones.map((z) => (
               <option key={z.index} value={String(z.index)}>
@@ -905,22 +922,60 @@ function ScenarioEditor({
               </option>
             ))}
           </optgroup>
-          {moreZones.length > 0 && (
-            <optgroup label={plan.zones.length >= MAX_ZONES ? `Weitere Zonen (Plan voll: ${MAX_ZONES})` : "Weitere Zonen aus AutarkTrade"}>
-              {moreZones.map((z, k) => (
-                <option key={`more-${k}`} value={`more:${k}`} disabled={plan.zones.length >= MAX_ZONES}>
-                  {`${z.role === "sell" ? "R" : "S"} ${fmt(num(z.lo))}–${fmt(num(z.hi))}${z.note ? ` (${z.note})` : ""}`}
-                </option>
-              ))}
-            </optgroup>
-          )}
+          {(
+            [
+              ["Zonen", false],
+              ["Levels", true],
+            ] as const
+          ).map(([name, levels]) => {
+            const items = moreZones.map((z, k) => ({ z, k })).filter(({ z }) => isLevel(z) === levels);
+            if (!items.length) return null;
+            const full = plan.zones.length >= MAX_ZONES;
+            return (
+              <optgroup key={name} label={full ? `Weitere ${name} (Plan voll: ${MAX_ZONES})` : `Weitere ${name} aus AutarkTrade`}>
+                {items.map(({ z, k }) => (
+                  <option key={`more-${k}`} value={`more:${k}`} disabled={full}>
+                    {zoneText(z.role, num(z.lo), num(z.hi), z.note)}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
         </select>
       </Q>
       <Q label="Bestätigung (optional)">
         <input id={`dp-sc-confirm-${index}`} value={sc.confirm} onChange={(e) => onChange({ confirm: e.target.value })} className={`${inputCls} w-full`} />
       </Q>
-      <Q label="Wann ist die Idee ungültig? (optional)">
-        <input id={`dp-sc-invalid-${index}`} value={sc.invalid} onChange={(e) => onChange({ invalid: e.target.value })} placeholder="z. B. 4H-Schluss über 81'300" className={`${inputCls} w-full`} />
+      <Q label="Ungültig vor dem Einstieg? (optional, mit Push)">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-text-faint">
+          <span>wenn</span>
+          <select
+            id={`dp-sc-invalidtf-${index}`}
+            value={sc.invalidTf ?? "4h"}
+            onChange={(e) => onChange({ invalidTf: e.target.value as InvalidTf })}
+            className={inputCls}
+            aria-label={`Zeitrahmen der Ungültig-Marke ${letter}`}
+          >
+            {INVALID_TF_OPTIONS.map((tf) => (
+              <option key={tf} value={tf}>
+                {tf.toUpperCase()}
+              </option>
+            ))}
+          </select>
+          <span>Schluss {sc.dir === "long" ? "unter" : "über"}</span>
+          <input
+            id={`dp-sc-invalidat-${index}`}
+            inputMode="decimal"
+            value={sc.invalidAt ?? ""}
+            onChange={(e) => onChange({ invalidAt: e.target.value })}
+            placeholder={sc.dir === "long" ? "z. B. 78'800" : "z. B. 81'300"}
+            className={`${inputCls} font-mono w-28`}
+            aria-label={`Ungültig-Marke ${letter}`}
+          />
+        </div>
+      </Q>
+      <Q label="Notiz zur Ungültigkeit (optional, prüft Nexus nicht)">
+        <input id={`dp-sc-invalid-${index}`} value={sc.invalid} onChange={(e) => onChange({ invalid: e.target.value })} placeholder="z. B. wenn Funding über 0,03 % steigt" className={`${inputCls} w-full`} />
       </Q>
       {c.ready && (
         <p className="text-[11px] text-text-faint">

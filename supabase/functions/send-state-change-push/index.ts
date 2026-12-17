@@ -2,14 +2,19 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 import { zoneAlarmsForPush } from "../_shared/zoneAlarmCore.ts";
+import { PLAN_LATE_HOURS, isPlanQuietHour } from "../_shared/planTrigger.ts";
 import {
-  PLAN_LATE_HOURS,
-  findPlanTriggers,
-  isPlanQuietHour,
-  zurichDateOf,
-  zurichMidnight,
-  type PlanScenarioLite,
-} from "../_shared/planTrigger.ts";
+  ageDays,
+  crvOf,
+  stepIdea,
+  stepIdeaRefined,
+  type IdeaCandle,
+  type IdeaLevels,
+  type IdeaProgress,
+  type IdeaState,
+  type IdeaTransition,
+  type InvalidTf,
+} from "../_shared/ideaCore.ts";
 import {
   HIDDEN_ZONE_PUSH_PCT,
   HIDDEN_ZONE_PUSH_REPEAT_DAYS,
@@ -611,81 +616,230 @@ async function zoneAlarmEvents(supabase: ReturnType<typeof createClient>, nowMs:
     }));
 }
 
-// Tagesplan-Ideen (Toby 06.12.2026): Beruehrt der Preis den Einstieg einer
-// Idee aus dem heutigen Plan, ein Push (Regeln in _shared/planTrigger.ts).
-// Ruhezeit vorlaeufig aus (Toby 07.12.2026); eingeschaltet 23-4 Uhr, was
-// nachts ausgeloest hat, kommt dann um 4 Uhr (hoechstens PLAN_LATE_HOURS alt). Dedupe ueber push_messages
-// (kind "plan_idea", Schluessel in details[0]); eine geaenderte Idee hat einen
-// neuen Zeitstempel und damit einen neuen Schluessel.
-// Abfragen je Lauf: 1 (kein Plan) bis 3.
+// Tagesplan-Ideen ohne Zeitverfall (Toby 06.12.2026, umgebaut 13.12.2026):
+// Jede Idee auf dem Plan steht in plan_ideas und wird hier an den
+// abgeschlossenen 15m-Kerzen weitergerechnet (_shared/ideaCore.ts), auch
+// Tage nach ihrem Plan. Pushes bei: ausgeloest (Einstieg beruehrt), verpasst
+// (Ziel vor dem Einstieg), ungueltig (Ungueltig-Marke vor dem Einstieg).
+// Gestrichene Ideen streicht Toby selbst: kein Push.
+// Ruhezeit vorlaeufig aus (Toby 07.12.2026); eingeschaltet 23-4 Uhr: nachts
+// wird nicht gerechnet, danach kommt nur, was hoechstens PLAN_LATE_HOURS alt ist.
+// Abfragen je Lauf: 1 (keine offene Idee) bis 3; bei "unklar" eine mehr.
+// Geschrieben wird nur bei einem Wechsel oder wenn der Stand > 6 h alt ist.
 const PLAN_IDEA_EXPLANATION =
-  "Du hast diese Idee heute Morgen in deinen Tagesplan geschrieben. Der Preis hat jetzt deinen Einstieg berührt. " +
+  "Du hast diese Idee in deinen Tagesplan geschrieben. Der Preis hat jetzt deinen Einstieg berührt. " +
   "Nexus prüft nur den Preis, nicht deine Bestätigung: Schau auf den Chart, ob sie da ist, bevor du einsteigst. " +
-  "Kommt sie nicht, ist das auch ein Ergebnis. Danach wertet Nexus die Idee weiter aus (Ziel oder Stop zuerst).";
+  "Kommt sie nicht, ist das auch ein Ergebnis. Danach wertet Nexus die Idee weiter aus (Ziel oder Stop zuerst), ohne Zeitgrenze.";
+const PLAN_IDEA_END_EXPLANATION =
+  "Ideen haben keinen Zeitverfall. Sie enden durch den Markt oder wenn du sie streichst. " +
+  "Verpasst: Der Kurs hat das Ziel erreicht, bevor er deinen Einstieg berührt hat. Die Richtung stimmte, der Einstieg war zu ehrgeizig. " +
+  "Ungültig: Eine Kerze hat jenseits deiner Ungültig-Marke geschlossen, bevor der Einstieg kam. " +
+  "Beides zählt in der Bilanz unter „Offene Ideen“ im Tagesplan.";
+const IDEA_SAVE_EVERY_MS = 6 * 60 * MINUTE_MS;
+
+interface IdeaRow {
+  id: string;
+  plan_date: string;
+  letter: string;
+  dir: "long" | "short";
+  idea: string;
+  entry: number;
+  stop: number;
+  target: number;
+  invalid_at: number | null;
+  invalid_tf: InvalidTf;
+  set_at: string;
+  state: IdeaState;
+  evaluated_until: string;
+  last_close: number | null;
+  triggered_at: string | null;
+  resolved_at: string | null;
+  r: number | null;
+  mfe_r: number | null;
+}
+
+async function loadIdeaCandles(
+  supabase: ReturnType<typeof createClient>,
+  interval: "15m" | "1m",
+  fromMs: number,
+  toMs: number | null,
+  limit: number
+): Promise<IdeaCandle[] | null> {
+  let q = supabase
+    .from("candles")
+    .select("open_time, open, high, low, close")
+    .eq("exchange", "binance")
+    .eq("symbol", "BTCUSDT")
+    .eq("interval", interval)
+    .gte("open_time", new Date(fromMs).toISOString());
+  if (toMs !== null) q = q.lt("open_time", new Date(toMs).toISOString());
+  const { data, error } = await q.order("open_time", { ascending: true }).limit(limit);
+  if (error) {
+    console.error(`candles ${interval} (Ideen):`, error.message);
+    return null;
+  }
+  return ((data ?? []) as { open_time: string; open: number; high: number; low: number; close: number }[]).map((r) => ({
+    openTime: new Date(r.open_time).toISOString(),
+    open: Number(r.open),
+    high: Number(r.high),
+    low: Number(r.low),
+    close: Number(r.close),
+  }));
+}
 
 async function planIdeaEvents(supabase: ReturnType<typeof createClient>, nowMs: number): Promise<PushEvent[]> {
   if (isPlanQuietHour(nowMs)) return [];
-  const date = zurichDateOf(nowMs);
-  const { data: row, error } = await supabase.from("daily_plans").select("data").eq("plan_date", date).maybeSingle();
+  const { data: rowsRaw, error } = await supabase
+    .from("plan_ideas")
+    .select(
+      "id, plan_date, letter, dir, idea, entry, stop, target, invalid_at, invalid_tf, set_at, state, evaluated_until, last_close, triggered_at, resolved_at, r, mfe_r"
+    )
+    .in("state", ["waiting", "open"]);
   if (error) {
-    console.error("daily_plans:", error.message);
+    console.error("plan_ideas:", error.message);
     return [];
   }
-  const scens = ((row as { data?: { scens?: unknown } } | null)?.data)?.scens;
-  if (!Array.isArray(scens) || scens.length === 0) return [];
-  const dayStart = zurichMidnight(date);
-  const dayEnd = zurichMidnight(zurichDateOf(dayStart + 36 * 60 * MINUTE_MS));
-  const { data: candleRows, error: candleError } = await supabase
-    .from("candles")
-    .select("open_time, high, low")
-    .eq("exchange", "binance")
-    .eq("symbol", "BTCUSDT")
-    .eq("interval", "15m")
-    .gte("open_time", new Date(dayStart).toISOString())
-    .order("open_time", { ascending: true })
-    .limit(120);
-  if (candleError) {
-    console.error("candles 15m (Plan):", candleError.message);
-    return [];
-  }
-  const candles = ((candleRows ?? []) as { open_time: string; high: number; low: number }[])
-    .map((r) => ({ openTime: new Date(r.open_time).toISOString(), high: Number(r.high), low: Number(r.low) }))
-    .filter((c) => Date.parse(c.openTime) + 15 * MINUTE_MS <= nowMs);
-  const triggers = findPlanTriggers(scens as PlanScenarioLite[], date, dayStart, dayEnd, candles).filter(
-    (t) => Date.parse(t.triggeredAt) >= nowMs - PLAN_LATE_HOURS * 60 * MINUTE_MS
-  );
-  if (triggers.length === 0) return [];
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  const rows: IdeaRow[] = ((rowsRaw ?? []) as Record<string, unknown>[]).map((r) => ({
+    ...(r as unknown as IdeaRow),
+    entry: Number(r.entry),
+    stop: Number(r.stop),
+    target: Number(r.target),
+    invalid_at: num(r.invalid_at),
+    last_close: num(r.last_close),
+    r: num(r.r),
+    mfe_r: num(r.mfe_r),
+  }));
+  if (rows.length === 0) return [];
 
-  const { data: sentRows } = await supabase
-    .from("push_messages")
-    .select("details")
-    .eq("kind", "plan_idea")
-    .gte("created_at", new Date(dayStart - 24 * 60 * MINUTE_MS).toISOString());
-  const sentKeys = new Set(
-    ((sentRows ?? []) as { details: unknown }[]).map((r) => (Array.isArray(r.details) ? String(r.details[0]) : ""))
-  );
+  // Eine Viertelstunde vor dem fruehesten Stand laden (Schluss davor fuer Spruenge).
+  const fromMs = Math.min(...rows.map((r) => Date.parse(r.evaluated_until))) - 15 * MINUTE_MS;
+  const candles = await loadIdeaCandles(supabase, "15m", fromMs, null, 1000);
+  if (!candles) return [];
+
   const fmt = (n: number) => Math.round(n).toLocaleString("de-CH").replace(/[\u2019\u00a0]/g, "'");
   const time = (iso: string) =>
     new Intl.DateTimeFormat("de-CH", { timeZone: DISPLAY_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
-  return triggers
-    .filter((t) => !sentKeys.has(t.key))
-    .map((t) => {
-      const richtung = t.dir === "long" ? "Long" : "Short";
-      const idee = t.idea ? ` „${t.idea.length > 80 ? `${t.idea.slice(0, 79)}…` : t.idea}“` : "";
-      return {
-        kind: "plan_idea",
-        title: `Nexus Atlas — Idee ${t.letter} ausgelöst (${richtung})`,
-        body: `Einstieg ${fmt(t.entry)} berührt (Kerze ${time(t.triggeredAt)} Uhr).${idee} Stop ${fmt(t.stop)}, Ziel ${fmt(t.target)}, CRV ${t.crv.toFixed(1)}. Bestätigung prüfen.`,
-        explanation: PLAN_IDEA_EXPLANATION,
-        details: [
-          t.key,
-          `Idee ${t.letter}: ${richtung}`,
-          `Einstieg ${fmt(t.entry)} · Stop ${fmt(t.stop)} · Ziel ${fmt(t.target)} · CRV ${t.crv.toFixed(1)}`,
-          `15m-Kerze ab ${time(t.triggeredAt)} Uhr`,
-        ],
-        link: "/lernen",
-      };
+  const dayOf = (iso: string) => {
+    const [, m, d] = iso.split("-");
+    return `${d}.${m}.`;
+  };
+  const events: PushEvent[] = [];
+  const writes: { patch: Record<string, unknown>; id: string; events: PushEvent[] }[] = [];
+
+  for (const row of rows) {
+    const levels: IdeaLevels = {
+      dir: row.dir,
+      entry: row.entry,
+      stop: row.stop,
+      target: row.target,
+      invalidAt: row.invalid_at,
+      invalidTf: row.invalid_tf,
+    };
+    const progress: IdeaProgress = {
+      state: row.state,
+      evaluatedUntil: Date.parse(row.evaluated_until),
+      lastClose: row.last_close,
+      triggeredAt: row.triggered_at,
+      resolvedAt: row.resolved_at,
+      r: row.r,
+      mfeR: row.mfe_r,
+    };
+    let res = stepIdea(levels, progress, candles, nowMs);
+    if (res.progress.state === "ambiguous" && res.progress.resolvedAt) {
+      const at = Date.parse(res.progress.resolvedAt);
+      const fine = await loadIdeaCandles(supabase, "1m", at, at + 15 * MINUTE_MS, 20);
+      if (fine) res = stepIdeaRefined(levels, progress, candles, nowMs, fine);
+    }
+    const p = res.progress;
+    const changed = p.state !== row.state;
+    if (!changed && p.evaluatedUntil - progress.evaluatedUntil < IDEA_SAVE_EVERY_MS) continue;
+    const rowEvents: PushEvent[] = [];
+    for (const t of res.transitions) {
+      const ev = ideaPushEvent(row, levels, t, { fmt, time, dayOf });
+      if (ev && Date.parse(t.at) >= nowMs - PLAN_LATE_HOURS * 60 * MINUTE_MS) rowEvents.push(ev);
+    }
+    writes.push({
+      id: row.id,
+      events: rowEvents,
+      patch: {
+      state: p.state,
+      evaluated_until: new Date(p.evaluatedUntil).toISOString(),
+      last_close: p.lastClose,
+      triggered_at: p.triggeredAt,
+      resolved_at: p.resolvedAt,
+      r: p.r,
+      mfe_r: p.mfeR,
+      updated_at: new Date(nowMs).toISOString(),
+      },
     });
+  }
+
+  // Einzeln schreiben; nur wenn die Idee noch offen ist (nicht inzwischen
+  // gestrichen oder geaendert), sonst auch kein Push. Erst schreiben, dann
+  // pushen: so kommt kein Push doppelt.
+  for (const w of writes) {
+    const { data: done, error: e } = await supabase
+      .from("plan_ideas")
+      .update(w.patch as never)
+      .eq("id", w.id)
+      .in("state", ["waiting", "open"])
+      .select("id");
+    if (e) {
+      console.error("plan_ideas schreiben:", e.message);
+      continue;
+    }
+    if (done && done.length > 0) events.push(...w.events);
+  }
+  return events;
+}
+
+function ideaPushEvent(
+  row: IdeaRow,
+  levels: IdeaLevels,
+  t: IdeaTransition,
+  f: { fmt: (n: number) => string; time: (iso: string) => string; dayOf: (iso: string) => string }
+): PushEvent | null {
+  const richtung = row.dir === "long" ? "Long" : "Short";
+  const crv = crvOf(levels);
+  const idee = row.idea ? ` „${row.idea.length > 80 ? `${row.idea.slice(0, 79)}…` : row.idea}“` : "";
+  const age = ageDays(row.set_at, Date.parse(t.at));
+  const alter = age <= 0 ? "von heute" : age === 1 ? "1 Tag alt" : `${age} Tage alt`;
+  const name = `Idee ${row.letter} vom ${f.dayOf(row.plan_date)}`;
+  const levelsLine = `Einstieg ${f.fmt(row.entry)} · Stop ${f.fmt(row.stop)} · Ziel ${f.fmt(row.target)}${crv !== null ? ` · CRV ${crv.toFixed(1)}` : ""}`;
+  const base = { link: "/lernen" };
+  if (t.from === "waiting" && t.to === "open") {
+    return {
+      ...base,
+      kind: "plan_idea",
+      title: `Nexus Atlas — ${name} ausgelöst (${richtung})`,
+      body: `Einstieg ${f.fmt(row.entry)} berührt (Kerze ${f.time(t.at)} Uhr, Idee ${alter}).${idee} Stop ${f.fmt(row.stop)}, Ziel ${f.fmt(row.target)}${crv !== null ? `, CRV ${crv.toFixed(1)}` : ""}. Bestätigung prüfen.`,
+      explanation: PLAN_IDEA_EXPLANATION,
+      details: [`${row.id}:open:${t.at}`, `${name}: ${richtung}`, levelsLine, `15m-Kerze ab ${f.time(t.at)} Uhr`],
+    };
+  }
+  if (t.to === "missed") {
+    return {
+      ...base,
+      kind: "plan_idea_end",
+      title: `Nexus Atlas — ${name} verpasst (${richtung})`,
+      body: `Ziel ${f.fmt(row.target)} erreicht, bevor der Einstieg ${f.fmt(row.entry)} kam (Kerze ${f.time(t.at)} Uhr).${idee} Die Idee ist beendet.`,
+      explanation: PLAN_IDEA_END_EXPLANATION,
+      details: [`${row.id}:missed:${t.at}`, `${name}: ${richtung}`, levelsLine, `Idee ${alter}`],
+    };
+  }
+  if (t.to === "invalid" && levels.invalidAt !== null) {
+    const marke = `${levels.invalidTf.toUpperCase()}-Schluss ${row.dir === "long" ? "unter" : "über"} ${f.fmt(levels.invalidAt)}`;
+    return {
+      ...base,
+      kind: "plan_idea_end",
+      title: `Nexus Atlas — ${name} ungültig (${richtung})`,
+      body: `${marke} vor dem Einstieg (Kerze bis ${f.time(new Date(Date.parse(t.at) + 15 * MINUTE_MS).toISOString())} Uhr).${idee} Die Idee ist beendet.`,
+      explanation: PLAN_IDEA_END_EXPLANATION,
+      details: [`${row.id}:invalid:${t.at}`, `${name}: ${richtung}`, levelsLine, `Ungültig bei ${marke}`, `Idee ${alter}`],
+    };
+  }
+  return null;
 }
 
 // Trend-Regel (Toby 11.12.2026): ersetzt "Zustandswechsel" und
@@ -1133,7 +1287,7 @@ Deno.serve(async (req: Request) => {
     console.error("Zonen-Alarme:", err instanceof Error ? err.message : String(err));
   }
 
-  // 6c) Tagesplan: Idee ausgeloest, siehe planIdeaEvents.
+  // 6c) Tagesplan: Idee ausgeloest, verpasst oder ungueltig, siehe planIdeaEvents.
   try {
     events.push(...(await planIdeaEvents(supabase, nowMs)));
   } catch (err) {

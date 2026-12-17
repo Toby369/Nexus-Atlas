@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizePlan } from "@/lib/dailyPlan";
-import { stampScenarios } from "@/lib/planOutcome";
+import { savePlan } from "@/lib/planSave";
 
 // PUT /api/daily-plan { date: "YYYY-MM-DD", data }  -> Tagesplan speichern (upsert)
 //
@@ -13,6 +13,9 @@ import { stampScenarios } from "@/lib/planOutcome";
 // Richtung, Einstieg, Stop oder Ziel neu sind oder sich geaendert haben. Ab
 // dann wertet Nexus das Szenario an den Kursen aus (lib/planOutcome.ts).
 // Der Zeitstempel aus dem Browser zaehlt nie.
+//
+// Ideen ohne Zeitverfall (Toby 13.12.2026): Ideen auf dem Plan werden dabei in
+// plan_ideas angelegt oder nachgefuehrt (lib/planSave.ts).
 
 const MAX_BYTES = 50_000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,14 +39,8 @@ export async function PUT(request: Request) {
     return NextResponse.json({ success: false, error: "Plan ist zu gross." }, { status: 413 });
   }
   try {
-    const admin = getSupabaseAdmin();
-    const { data: prevRow, error: prevError } = await admin.from("daily_plans").select("data").eq("plan_date", date).maybeSingle();
-    if (prevError) return NextResponse.json({ success: false, error: prevError.message }, { status: 500 });
-    const data = stampScenarios(prevRow?.data ? normalizePlan(prevRow.data) : null, raw, new Date().toISOString());
-    const { error } = await admin
-      .from("daily_plans")
-      .upsert({ plan_date: date, data, updated_at: new Date().toISOString() }, { onConflict: "plan_date" });
-    if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    const { data, ideasError } = await savePlan(getSupabaseAdmin(), date, raw);
+    if (ideasError) console.error("Tagesplan: Ideen nachfuehren:", ideasError);
     return NextResponse.json({ success: true, setAt: data.scens.map((s) => s.setAt ?? null) });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

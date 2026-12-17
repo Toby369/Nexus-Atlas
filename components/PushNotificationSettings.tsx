@@ -175,7 +175,7 @@ export default function PushNotificationSettings() {
 
       <p className="text-xs text-text-faint pt-1">
         Benachrichtigt, wenn deine Trend-Regel die Seite wechselt (Long erlaubt, Short erlaubt oder
-        kein Trade), wenn eine Idee aus deinem Tagesplan auslöst, bei Zonen in Reichweite und bei neu
+        kein Trade), wenn eine Idee aus deinem Tagesplan auslöst, verpasst wird oder ungültig wird, bei Zonen in Reichweite und bei neu
         aufgetretenen Risiko-Faktoren (z.B. Funding-Extrem, erhöhte Volatilität) — jeweils nur
         beim Übergang, nicht wiederholt solange der Zustand anhält. Kein Handelssignal, keine
         Anlageberatung.
