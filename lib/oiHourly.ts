@@ -1,6 +1,7 @@
 // OI je Stunde (Toby 26.11.2026): zweite Balkenzeile unter dem Spot-Druck.
-// Quelle: RPC get_oi_hourly (letzter OI-Wert je Boerse und Stunde,
-// Aenderung gegen die Vorstunde). Blau = OI steigt (Hebel kommt rein),
+// Quelle: RPC get_oi_hourly (letzter OI-Wert je Boerse und Stunde IN COINS,
+// seit 17.12.2026; vorher USD, das der Preis verfaelschte. Aenderung gegen
+// die Vorstunde). Blau = OI steigt (Hebel kommt rein),
 // grau = OI faellt (Hebel geht raus). Rot/Gruen bleibt Kaufen/Verkaufen.
 
 export interface OiHourRow {
@@ -14,7 +15,13 @@ export interface OiHourBar {
   complete: boolean;
 }
 
-/** Ab dieser Summe ueber die letzten 2 Stunden gibt es einen Hinweis. */
+/**
+ * Ab dieser Summe ueber die letzten 2 Stunden gibt es einen Hinweis.
+ * Gewaehlt fuer USD-Werte. In Coins (30 Tage, 720 Stunden, Stand 17.12.2026):
+ * Median |2 h| 0,34 %, 75. Perzentil 0,68 %, 90. Perzentil 1,20 %; 1 % wird in
+ * 14 % der Stunden erreicht (in USD waren es 28 %). Schwelle bewusst noch nicht
+ * geaendert, Entscheidung offen.
+ */
 export const OI_NOTE_PCT = 1;
 
 /** Auf dieselben Stunden wie die Spot-Balken legen (startMs-Liste). */
