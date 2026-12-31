@@ -7,6 +7,8 @@
 // spotPerpFlow.ts), keine Abfrage zur Laufzeit. Grundlage: Binance Perp
 // BTCUSDT, 01.06.–27.12.2026, nur vollstaendige Fenster (UTC-Raster),
 // 5040 1h- und 1260 4h-Kerzen, Taker-Daten der 5m-Klines aufsummiert.
+// Neu berechnen: python3 tools/delta-verteilung/berechne.py --von ... --bis ...
+// (liest nur oeffentliche Binance-Daten, gibt den Baustein unten aus).
 // Rein beschreibend: sagt, wie selten ein Wert ist, nicht, was danach passiert.
 // Ein Rueckblick-Test (Teil 1/2, 56 Tage Einzeltrades, 7 Monate Kerzen) fand
 // fuer Delta-basierte Signale keinen stabilen Vorteil.
