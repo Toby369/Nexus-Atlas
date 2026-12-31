@@ -17,7 +17,7 @@ export default function FootprintLernkarten() {
     <ToolBox title="Lernkarten · 4h-, 1h- und 15m-Footprint lesen">
       <p className="text-xs text-text-muted leading-relaxed">
         Ein echtes Beispiel Schritt für Schritt: erst die 4h-Kerzen (Datenqualität, Ausbruch, Docht, gefangene Käufer),
-        dann dieselbe Bewegung auf 1h und 15m. Mit Klick weiter oder automatisch in drei Tempostufen, dazu vierzehn Selbsttests.
+        dann dieselbe Bewegung auf 1h und 15m. Mit Klick weiter oder automatisch in drei Tempostufen, dazu fünfzehn Selbsttests.
         Lernübung, keine Anlageberatung.
       </p>
       <div className="flex flex-wrap gap-2">

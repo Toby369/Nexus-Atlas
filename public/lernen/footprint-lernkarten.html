@@ -288,7 +288,56 @@ function hb(sp){
  G.append(el('line',{x1:cx,y1:top,x2:cx,y2:top+n*rh,stroke:'#5a6385','stroke-width':1}));
  T(G,200,top+n*rh+20,S.tot,{'text-anchor':'middle','font-size':10.5,fill:C.mut,'stroke-width':0});
 }
-function fig(sp){const box=$('#figbox');if(!sp){box.style.display='none';return}box.style.display='';({lad:lad,ov1:ov1,hb:hb}[sp.t]||ov)(sp)}
+/* ---------------- Imbalances diagonal ---------------- */
+const IMB={
+ 1:{title:'Käufer-Imbalance: Ask ÷ Bid der Zeile darunter',mode:'buy',sub:'echtes Beispiel: 30.12.26, 07:00 (5m)',
+  rows:[['48770–780',26.8,50.2],['48760–770',22.5,61.6],['48750–760',0,34.3],['48740–750',11,36.8],['48730–740',11.4,28.6],['48720–730',17.8,39]]},
+ 2:{title:'Verkäufer-Imbalance: Bid ÷ Ask der Zeile darüber',mode:'sell',sub:'konstruiertes Zahlenbeispiel (Spiegel)',
+  rows:[['Zeile A',15,10],['Zeile B',36,9],['Zeile C',40,12],['Zeile D',38,11],['Zeile E',14,20]]}
+};
+function imb(sp){
+ const S=IMB[sp.set||1],R=S.rows,n=R.length,buy=S.mode==='buy',rh=46,top=58,H=top+n*rh+44,svg=$('#fig'),show=sp.show!==false;
+ svg.setAttribute('viewBox','0 0 400 '+H);svg.innerHTML=DEFS;const G=el('g',{});svg.append(G);
+ T(G,6,16,S.title,{'font-size':11.5,'font-weight':700,'stroke-width':0});
+ T(G,6,32,S.sub,{fill:C.mut,'font-size':10,'stroke-width':0});
+ const bx=74,aw=84,ax=232,cell=(x,y,v,col)=>{G.append(el('rect',{x,y:y+7,width:aw,height:rh-14,fill:col,opacity:.88,rx:3}));T(G,x+aw/2,y+rh/2+4,String(v),{'text-anchor':'middle','font-size':12,'font-weight':700,'stroke-width':0})};
+ T(G,bx+aw/2,top-8,'Bid (Verkäufer)',{'text-anchor':'middle',fill:C.sell,'font-size':10,'stroke-width':0});
+ T(G,ax+aw/2,top-8,'Ask (Käufer)',{'text-anchor':'middle',fill:C.buy,'font-size':10,'stroke-width':0});
+ const res=[];
+ for(let i=0;i<n;i++){
+  const num=buy?R[i][2]:R[i][1];let den=null;
+  if(buy&&i<n-1)den=R[i+1][1];if(!buy&&i>0)den=R[i-1][2];
+  if(den===null){res.push(null);continue}
+  const ratio=den===0?Infinity:num/den;res.push({ratio,num,den,hit:ratio>=3&&num>=8});
+ }
+ R.forEach((r,i)=>{const y=top+i*rh;
+  if(i%2===0)G.append(el('rect',{x:0,y,width:400,height:rh,fill:'#fff',opacity:.03}));
+  T(G,6,y+rh/2+4,r[0],{'font-size':10.5,'font-weight':700,'stroke-width':0});
+  cell(bx,y,r[1]===0?'0':r[1],C.bid);cell(ax,y,r[2],C.ask);
+ });
+ if(show){
+  let run=0,best=0,bs=-1,cs=-1;
+  res.forEach((q,i)=>{
+   if(!q)return;const y=top+i*rh,hit=q.hit,col=hit?(buy?C.buy:C.sell):C.mut;
+   const mk=hit?(buy?'mG':'mR'):'mW';
+   let x1,y1,x2,y2;
+   if(buy){x1=ax-2;y1=y+rh/2;x2=bx+aw+3;y2=y+rh+rh/2}
+   else{x1=bx+aw+2;y1=y+rh/2;x2=ax-3;y2=y-rh/2}
+   G.append(el('line',{x1,y1,x2,y2,stroke:col,'stroke-width':hit?2.4:1.3,'stroke-dasharray':hit?'':'4 3','marker-end':`url(#${mk})`,opacity:hit?1:.8}));
+   const lab=q.ratio===Infinity?'∞':q.ratio.toFixed(1)+'×';
+   T(G,(bx+aw+ax)/2,(y1+y2)/2-4,lab,{'text-anchor':'middle','font-size':11,'font-weight':700,fill:col,'stroke-width':3});
+   const num=buy?'Ask':'Bid';
+   T(G,330,(buy?y:y)+rh/2-3,hit?'✓ stark':'zu klein',{'font-size':10,'font-weight':700,fill:hit?col:C.mut,'stroke-width':0});
+   T(G,330,y+rh/2+10,`${q.num} ÷ ${q.den}`,{'font-size':9.5,fill:C.mut,'stroke-width':0});
+   if(hit){G.append(el('rect',{x:buy?ax-2:bx-2,y:y+5,width:aw+4,height:rh-10,fill:'none',stroke:col,'stroke-width':2,rx:4}));
+    if(cs<0)cs=i;run++;if(run>best){best=run;bs=cs}}else{run=0;cs=-1}
+  });
+  if(best>=1){const y0=top+bs*rh;G.append(el('rect',{x:2,y:y0+2,width:396,height:best*rh-4,fill:'none',stroke:C.poc,'stroke-width':1.6,'stroke-dasharray':'6 3',rx:5}));
+   T(G,200,top+n*rh+18,best>=3?`${best} Zeilen in Folge = gestapelte Imbalance (Stacked)`:`${best} Zeile(n) in Folge, noch nicht gestapelt`,{'text-anchor':'middle','font-size':11,'font-weight':700,fill:C.poc,'stroke-width':0})}
+ }else T(G,200,top+n*rh+18,'Rechne: welche Zahl geteilt durch welche?',{'text-anchor':'middle','font-size':11,fill:C.mut,'stroke-width':0});
+ T(G,200,top+n*rh+36,'Regel: Faktor ≥ 3 und Zähler gross genug (hier ≥ 8 BTC)',{'text-anchor':'middle','font-size':10,fill:C.mut,'stroke-width':0});
+}
+function fig(sp){const box=$('#figbox');if(!sp){box.style.display='none';return}box.style.display='';({lad:lad,ov1:ov1,hb:hb,imb:imb}[sp.t]||ov)(sp)}
 
 /* ---------------- Karten ---------------- */
 const CARDS=[
@@ -298,6 +347,8 @@ const CARDS=[
  {nm:'Datenqualität: «unvollst.»',q:`Zwei Kerzen (05:00 und 21:00 am 30.12.) tragen «unvollst.». Darfst du ihr Delta verwenden?`,a:`<p><b>Nein.</b> Es fehlen Trades. In der 21:00-Kerze fehlen fünf Zeilen mitten im Körper (49'100–49'600), und Vol, Δ und POC sind nicht verlässlich.</p><p>Brauchbar bleiben nur <b>Form und Richtung</b> (Open, Close, Hoch, Tief).</p><p><b>Lehre:</b> Erst die Datenqualität prüfen, dann das Delta lesen. Auf 1h findest du die Lücke wieder (Karte «1h: Die Lücke in der 4h-Kerze»).</p>`,fq:{t:'ov',focus:[2,6],o:['incBoxes']}},
  {nm:'Ausgleich und Fehlausbruch',q:`Kerzen 09:00, 13:00 und 17:00 (30.12.): Was sagen Δ und POC?`,a:`<p>Vol 21k / 48k / 30k, Δ <b>0 % / +1 % / −7 %</b>, POC 48'600–700 / 48'800–900 / 48'200–300: ein <b>Ausgleich</b> in der Spanne ≈48'500–49'000.</p><p>17:00 ist rot (≈−580 $, Δ −2.2k): Verkäufer aggressiv, Tief ≈48'200 <b>unter der Spanne</b>. Der Folgeverkauf blieb aus, die nächste Kerze drehte mit +3.3 %: ein <b>Fehlausbruch nach unten</b> (erst im Nachhinein bestätigt).</p>`,fq:{t:'ov',focus:[3,4,5]},fa:{t:'ov',focus:[3,4,5,6],o:['rangeLow']}},
  {nm:'Der Impuls (21:00, 30.12.)',q:`21:00 (30.12.) steigt von ≈48'370 auf ≈49'950. Welches Delta hatte die Kerze?`,a:`<p><b>Nicht bewertbar</b> (unvollst.). Der Körper ist ≈1'580 $ gross (+3.3 %, grösser als 99 % der grünen 4h-Kerzen).</p><p>In den vorhandenen Zeilen steht Ask ≈18.1k gegen Bid ≈17.2k (Δ ≈ +0.9k bei ≈35k sichtbarem Volumen), das ist nur ein Ausschnitt.</p><p><b>Lehre:</b> Bei lückenhaften Daten zählt die Struktur: Der Preis verlässt die Spanne nach oben.</p>`,fq:{t:'ov',focus:[5,6],o:['impulse']},fa:{t:'lad',k:'c7',hl:['poc']}},
+ {nm:'Diagonal rechnen: Käufer',q:`Wie findest du eine Käufer-Imbalance? Rechne die Zeilen 48730 bis 48780 der 07:00-Kerze (30.12.).`,a:`<p><b>Käufer: Ask der Zeile ÷ Bid der Zeile darunter</b> (Pfeil von rechts nach links unten). Ask = aggressive Käufer.</p><p>• 48760–770: Ask 61.6 ÷ Bid 0 darunter = <b>∞</b> ✓<br>• 48750–760: Ask 34.3 ÷ Bid 11 = <b>3.1×</b> ✓<br>• 48740–750: Ask 36.8 ÷ Bid 11.4 = <b>3.2×</b> ✓<br>• 48770–780: Ask 50.2 ÷ Bid 22.5 = 2.2× (zu klein), 48730–740: 28.6 ÷ 17.8 = 1.6× (zu klein)</p><p><b>Drei Zeilen in Folge</b> (48740–770) = <b>gestapelte Imbalance</b>. Der Preis ist hier mehrere Stufen lang ohne echte Gegenwehr nach oben gelaufen. Das gilt als stark und markiert oft Unterstützung.</p><p>Mindestgrösse: ein Zähler von 0.5 BTC gegen 0 wäre auch «unendlich», aber Rauschen. Hier verlange ich ≥ 8 BTC (5m).</p>`,fq:{t:'imb',set:1,show:false},fa:{t:'imb',set:1}},
+ {nm:'Diagonal rechnen: Verkäufer',q:`Und spiegelbildlich: Wie findest du eine Verkäufer-Imbalance?`,a:`<p><b>Verkäufer: Bid der Zeile ÷ Ask der Zeile darüber</b> (Pfeil von links nach rechts oben). Bid = aggressive Verkäufer.</p><p>• B: Bid 36 ÷ Ask 10 darüber = <b>3.6×</b> ✓<br>• C: Bid 40 ÷ Ask 9 = <b>4.4×</b> ✓<br>• D: Bid 38 ÷ Ask 12 = <b>3.2×</b> ✓<br>• E: Bid 14 ÷ Ask 11 = 1.3× (zu klein)</p><p>B, C und D sind drei in Folge: <b>gestapelte Verkäufer-Imbalance</b>, Abwärtsdruck ohne Gegenwehr, oft Widerstand beim späteren Rücklauf.</p><p><b>Merke:</b> Die beiden Richtungen sind Spiegelbilder. Käufer rechnen nach <b>unten</b>, Verkäufer nach <b>oben</b>, immer über <b>Kreuz</b> (Ask gegen Bid), nie in derselben Zeile. Die Zahlen in dieser Karte sind konstruiert. Eine Lesehilfe, <b>keine Anlageberatung</b>.</p>`,fq:{t:'imb',set:2,show:false},fa:{t:'imb',set:2}},
  {nm:'Die Ausbruchskerze (01:00)',q:`01:00 (31.12.): Wo liegt der POC (Körper oder Docht), und wer dominiert dort?`,a:`<p>Körper <b>49'960 → 51'110</b> (+2.3 %, grösser als 96 % der grünen Kerzen), Hoch ≈51'800.</p><p>POC <b>50'800–900</b> (Bid 7.1k | Ask 9.0k, Ask 1.27×) im <b>oberen Körper</b>. Schluss 51'110 rund 250 $ darüber.</p><p>Δ +6.8k (+8 %) passt zur Richtung: <b>keine Divergenz</b>. Käufer dominieren im POC leicht, aber 1.27× ist <b>kein</b> Absorptionssignal.</p>`,fq:{t:'lad',k:'c8',hl:[]},fa:{t:'lad',k:'c8',hl:['body','poc','pocnote','close','open']}},
  {nm:'Wo sitzt das Delta?',q:`Ist das Plus der 01:00-Kerze auf eine Zeile konzentriert oder verteilt?`,a:`<p><b>Verteilt:</b> In 14 von 18 Zeilen ist Ask ≥ Bid. Die grössten Beiträge: POC +1.9k, 51'000 +1.1k, 50'500 +0.9k (nur Ask), 50'400 und 50'200 je +0.7k.</p><p>Das ist ein <b>Qualitätsmerkmal</b>. Aber etwa +1.6k (23 %) steckt im oberen Docht über 51'100.</p>`,fq:{t:'lad',k:'c8',mode:'delta',hl:[]},fa:{t:'lad',k:'c8',mode:'delta',hl:['poc','wickd']}},
  {nm:'Der obere Docht',q:`Das Hoch lag ≈690 $ über dem Schluss. Wer sitzt oben fest?`,a:`<p>Über 51'100 stehen <b>12.3k BTC aggressive Käufe</b> (Bid 10.7k), gewichteter Einstand <b>≈51'420</b>.</p><p>Der Kurs steht bei 50'758 (Stand ≈11:28), also ≈660 $ (−1.3 %) darunter: <b>gefangene Käufer</b>. Das Hoch liegt an der Zone «Hoch / Widerstand» (51'460–51'740).</p><p>Vorbehalt: Käufe im Docht können auch <b>Short-Stopps</b> sein. Entstanden ist der Docht fast ganz in der 1h-Kerze 02:00 (siehe 1h-Karten).</p>`,fq:{t:'lad',k:'c8',hl:['wick']},fa:{t:'lad',k:'c8',hl:['wick','trap','cur']}},
@@ -336,6 +387,7 @@ const CARDS=[
  {nm:'Selbsttest 12',st:1,q:`15m-Kerze: Δ +24 %, Volumen 15× Median. Wie ordnest du das ein?`,a:`Δ % ist mit ≈P82 nur deutlich, nicht extrem (15m: Median 12 %). Das Volumen ist das Aussergewöhnliche. Bei kleinen Zeiteinheiten zuerst Volumen, dann Δ in BTC, dann Prozent.`},
  {nm:'Selbsttest 13',st:1,q:`1h-Kerze: Volumen 31k, Δ ≈ 0, POC im oberen Docht. Was prüfst du auf 15m?`,a:`Ob zwei gegenläufige Kerzen dahinterstehen (hier 02:00 +1.7k, 02:30 −2.0k). Ein Δ von 0 heisst nicht «ruhig», sondern kann Kauf und Verkauf in zwei Wellen sein.`},
  {nm:'Selbsttest 14',st:1,q:`Δ −13 % bei 5-fachem Median-Volumen am Tief, die nächste Kerze ist grün mit Ask-Überhang im POC. Lesart?`,a:`Verkäufe aufgesogen (Absorption), Kandidat für einen gehaltenen Test. Erst die Folgekerzen und der Close bestätigen. Als Einzelsignal hat es in meinen Tests keinen stabilen Vorteil gezeigt.`},
+ {nm:'Selbsttest 15',st:1,q:`Ask 36.8 in einer Zeile, Bid 11.4 in der Zeile darunter. Imbalance, und in welche Richtung rechnest du?`,a:`36.8 ÷ 11.4 = 3.2× ⇒ Käufer-Imbalance. Ask (rechts) gegen Bid der Zeile darunter, also von rechts nach links unten. Stark wird es erst mit drei solchen Zeilen in Folge (gestapelt).`},
 ];
 const TICKS=[];const STF=CARDS.findIndex(c=>c.st),STN=CARDS.filter(c=>c.st).length;
 CARDS.forEach((c,ci)=>{
