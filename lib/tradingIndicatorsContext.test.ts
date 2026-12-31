@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   bucketMinuteDeltas,
+  bucketMinuteFlow,
+  buildCvdDeltaStrength,
   classifyCvdTrend,
   detectCvdDivergence,
   evaluateGussPullback,
@@ -155,5 +157,65 @@ describe("detectCvdDivergence", () => {
     }));
     const cumulative = closeValues.map((_, i) => i);
     expect(detectCvdDivergence(candles, cumulative, 2)).toBeNull();
+  });
+});
+
+describe("bucketMinuteFlow", () => {
+  const candles = [
+    { openTime: "2026-12-31T00:00:00Z", open: 1, high: 1, low: 1, close: 1 },
+    { openTime: "2026-12-31T01:00:00Z", open: 1, high: 1, low: 1, close: 1 },
+  ];
+
+  it("liefert Delta, Volumen und Minutenzahl je Stunde und stimmt mit bucketMinuteDeltas ueberein", () => {
+    const rows = [
+      { open_time: "2026-12-31T00:00:00Z", volume: 10, taker_buy_base_vol: 7 }, // +4
+      { open_time: "2026-12-31T00:01:00Z", volume: 10, taker_buy_base_vol: 3 }, // -4
+      { open_time: "2026-12-31T00:02:00Z", volume: 5, taker_buy_base_vol: null }, // -5
+      { open_time: "2026-12-31T01:00:00Z", volume: 8, taker_buy_base_vol: 6 }, // +4
+      { open_time: "2026-12-30T23:59:00Z", volume: 99, taker_buy_base_vol: 99 }, // ausserhalb
+    ];
+    const flow = bucketMinuteFlow(candles, rows);
+    expect(flow.delta).toEqual([-5, 4]);
+    expect(flow.volume).toEqual([25, 8]);
+    expect(flow.minutes).toEqual([3, 1]);
+    expect(bucketMinuteDeltas(candles, rows)).toEqual(flow.delta);
+  });
+});
+
+describe("buildCvdDeltaStrength", () => {
+  // Acht Stunden ab 31.12.2026 00:00 UTC: die Stunden 00-03 bilden eine 4h-Kerze (Beispiel aus den Lernkarten),
+  // 04-07 die naechste, von der erst zwei Stunden da sind.
+  const hoursIso = [0, 1, 2, 3, 4, 5].map((h) => `2026-12-31T0${h}:00:00Z`);
+  const candles = hoursIso.map((openTime) => ({ openTime, open: 1, high: 1, low: 1, close: 1 }));
+  const flow = {
+    delta: [5600, 119, 899, 240, 536, -152],
+    volume: [34200, 31200, 12000, 6800, 8900, 6500],
+    minutes: [60, 60, 60, 60, 60, 60],
+  };
+
+  it("ordnet die letzte abgeschlossene 4h-Kerze ein und nennt die Stunde mit dem Hauptanteil", () => {
+    const now = Date.parse("2026-12-31T05:30:00Z"); // 05:00-Stunde laeuft noch
+    const s = buildCvdDeltaStrength(candles, flow, now);
+    expect(s).not.toBeNull();
+    expect(s?.fourHour?.openTime).toBe("2026-12-31T00:00:00.000Z");
+    expect(s?.fourHour?.level).toBe("clear");
+    expect(s?.fourHour?.concentration?.openTime).toBe("2026-12-31T00:00:00Z");
+    expect(s?.fourHour?.concentration?.share).toBeCloseTo(0.82, 2);
+    expect(s?.fourHourRunning?.hoursSoFar).toBe(2);
+    expect(s?.fourHourRunning?.complete).toBe(false);
+    // die laufende Stunde ist als unvollstaendig markiert
+    expect(s?.hours[s.hours.length - 1].complete).toBe(false);
+    expect(s?.hours[s.hours.length - 2].complete).toBe(true);
+  });
+
+  it("markiert Stunden mit zu wenigen Minuten als unvollstaendig", () => {
+    const thin = { ...flow, minutes: [60, 60, 20, 60, 60, 60] };
+    const s = buildCvdDeltaStrength(candles, thin, Date.parse("2026-12-31T06:00:00Z"));
+    expect(s?.hours[2].complete).toBe(false);
+    expect(s?.fourHour).toBeNull(); // die einzige volle 4h-Kerze hat eine unvollstaendige Stunde
+  });
+
+  it("liefert null ohne verwertbares Volumen", () => {
+    expect(buildCvdDeltaStrength(candles, { delta: [0, 0, 0, 0, 0, 0], volume: [0, 0, 0, 0, 0, 0], minutes: [0, 0, 0, 0, 0, 0] }, Date.now())).toBeNull();
   });
 });

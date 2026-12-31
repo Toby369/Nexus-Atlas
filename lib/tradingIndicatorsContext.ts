@@ -1,5 +1,13 @@
 import { supabase } from "./supabase";
 import { fetchPaged } from "./fetchPaged";
+import {
+  bucketHoursTo4h,
+  buildDeltaReading,
+  hourConcentration,
+  type DeltaReading,
+  type HourConcentration,
+  type HourFlow,
+} from "./deltaStrength";
 import { detectFractalSwings, emaSeries, findPivots, type FractalSwingResult } from "./swingDetection";
 import { isTrendingRegime } from "./marketRegime";
 import type { MarketRegime } from "./types";
@@ -437,12 +445,23 @@ export interface CvdDivergence {
   atOpenTime: string;
 }
 
+export interface CvdDeltaStrength {
+  /** Die letzten 1h-Kerzen (aelteste zuerst), die letzte kann noch laufen. */
+  hours: DeltaReading[];
+  /** Die letzte abgeschlossene 4h-Kerze (UTC-Raster 00/04/08 ...) und ihre Stundenverteilung. */
+  fourHour: (DeltaReading & { concentration: HourConcentration | null }) | null;
+  /** Die laufende 4h-Kerze, falls es eine gibt (Delta bisher, nicht abgeschlossen). */
+  fourHourRunning: (DeltaReading & { hoursSoFar: number }) | null;
+}
+
 export interface CvdFootprintData {
   higherTf: "1h";
   latestDelta: number | null;
   latestCumulative: number | null;
   trend: "rising" | "falling" | "flat" | null;
   divergence: CvdDivergence | null;
+  /** Einordnung des Deltas gegen die Verteilung aller Kerzen dieser Zeiteinheit (siehe lib/deltaStrength.ts). */
+  strength: CvdDeltaStrength | null;
   dataAsOf: string | null;
 }
 
@@ -461,17 +480,72 @@ export function bucketMinuteDeltas(
   candles1h: Candle[],
   minuteRows: { open_time: string; volume: number; taker_buy_base_vol: number | null }[]
 ): number[] {
+  return bucketMinuteFlow(candles1h, minuteRows).delta;
+}
+
+/** Wie bucketMinuteDeltas, liefert zusaetzlich Volumen und Zahl der Minuten je Stunde (fuer die Delta-Einordnung). */
+export function bucketMinuteFlow(
+  candles1h: Candle[],
+  minuteRows: { open_time: string; volume: number; taker_buy_base_vol: number | null }[]
+): { delta: number[]; volume: number[]; minutes: number[] } {
   const bucketIndex = new Map<number, number>();
   candles1h.forEach((c, i) => bucketIndex.set(hourBucketKey(c.openTime), i));
 
   const delta = new Array(candles1h.length).fill(0);
+  const volume = new Array(candles1h.length).fill(0);
+  const minutes = new Array(candles1h.length).fill(0);
   for (const row of minuteRows) {
     const idx = bucketIndex.get(hourBucketKey(row.open_time));
     if (idx === undefined) continue; // ausserhalb des geladenen 1H-Fensters
     const takerBuy = row.taker_buy_base_vol ?? 0;
     delta[idx] += 2 * takerBuy - row.volume;
+    volume[idx] += row.volume;
+    minutes[idx] += 1;
   }
-  return delta;
+  return { delta, volume, minutes };
+}
+
+// Eine Stunde gilt als vollstaendig, wenn sie vorbei ist und (fast) alle
+// 60 Minuten-Kerzen da sind -- sonst waere Δ % gegen ein zu kleines Volumen
+// gerechnet.
+const MIN_MINUTES_FOR_COMPLETE_HOUR = 55;
+const STRENGTH_RECENT_HOURS = 6;
+
+/** Delta-Einordnung (Perzentil je Zeiteinheit) aus den bereits geladenen Stunden, ohne weitere Abfrage. */
+export function buildCvdDeltaStrength(
+  candles1h: Candle[],
+  flow: { delta: number[]; volume: number[]; minutes: number[] },
+  nowMs: number
+): CvdDeltaStrength | null {
+  const hours: HourFlow[] = candles1h.map((c, i) => ({
+    openTime: c.openTime,
+    volume: flow.volume[i] ?? 0,
+    delta: flow.delta[i] ?? 0,
+    complete: Date.parse(c.openTime) + 3_600_000 <= nowMs && (flow.minutes[i] ?? 0) >= MIN_MINUTES_FOR_COMPLETE_HOUR,
+  }));
+
+  const recent = hours
+    .slice(-STRENGTH_RECENT_HOURS)
+    .map((h) => buildDeltaReading({ ...h, tf: "1h" }))
+    .filter((r): r is DeltaReading => r !== null);
+  if (recent.length === 0) return null;
+
+  const buckets = bucketHoursTo4h(hours);
+  const lastComplete = [...buckets].reverse().find((b) => b.complete) ?? null;
+  const running = buckets[buckets.length - 1] && !buckets[buckets.length - 1].complete ? buckets[buckets.length - 1] : null;
+
+  const closedReading = lastComplete
+    ? buildDeltaReading({ openTime: lastComplete.openTime, volume: lastComplete.volume, delta: lastComplete.delta, tf: "4h", complete: true })
+    : null;
+  const runningReading = running
+    ? buildDeltaReading({ openTime: running.openTime, volume: running.volume, delta: running.delta, tf: "4h", complete: false })
+    : null;
+
+  return {
+    hours: recent,
+    fourHour: lastComplete && closedReading ? { ...closedReading, concentration: hourConcentration(lastComplete) } : null,
+    fourHourRunning: running && runningReading ? { ...runningReading, hoursSoFar: running.hours.length } : null,
+  };
 }
 
 export function classifyCvdTrend(delta: number[], cumulative: number[], lookback: number): "rising" | "falling" | "flat" | null {
@@ -527,7 +601,7 @@ async function computeCvdFootprint(base: TradingIndicatorsBaseData): Promise<Cvd
   const lastCandle = candles1h[candles1h.length - 1] ?? null;
 
   if (candles1h.length < CVD_DIVERGENCE_LOOKBACK * 2 + 1) {
-    return { higherTf: "1h", latestDelta: null, latestCumulative: null, trend: null, divergence: null, dataAsOf: lastCandle?.openTime ?? null };
+    return { higherTf: "1h", latestDelta: null, latestCumulative: null, trend: null, divergence: null, strength: null, dataAsOf: lastCandle?.openTime ?? null };
   }
 
   // Bis zu ~3000 Minuten-Kerzen -- mehr als der 1000-Zeilen-Deckel von
@@ -557,7 +631,8 @@ async function computeCvdFootprint(base: TradingIndicatorsBaseData): Promise<Cvd
     taker_buy_base_vol: r.taker_buy_base_vol === null ? null : Number(r.taker_buy_base_vol),
   }));
 
-  const delta = bucketMinuteDeltas(candles1h, rows);
+  const flow = bucketMinuteFlow(candles1h, rows);
+  const delta = flow.delta;
   const cumulative: number[] = [];
   let cum = 0;
   for (const d of delta) {
@@ -571,6 +646,7 @@ async function computeCvdFootprint(base: TradingIndicatorsBaseData): Promise<Cvd
     latestCumulative: cumulative[cumulative.length - 1] ?? null,
     trend: classifyCvdTrend(delta, cumulative, CVD_TREND_LOOKBACK),
     divergence: detectCvdDivergence(candles1h, cumulative, CVD_DIVERGENCE_LOOKBACK),
+    strength: buildCvdDeltaStrength(candles1h, flow, Date.now()),
     dataAsOf: lastCandle?.openTime ?? null,
   };
 }

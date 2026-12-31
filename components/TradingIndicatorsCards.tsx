@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  CvdDeltaStrength,
   CvdFootprintData,
   GussSignalData,
   GussVariantData,
@@ -9,6 +10,7 @@ import type {
 } from "@/lib/tradingIndicatorsContext";
 import PanelInfo from "@/components/PanelInfo";
 import { cvdFootprintInfo, gussSignalInfo, vwapVectorInfo } from "@/lib/panelInfo";
+import { DELTA_LEVEL_LABEL, type DeltaReading, type DeltaStrengthLevel } from "@/lib/deltaStrength";
 
 // UI-Karten fuer Tobys eigene Trading-Indikatoren (GUSS/VWAP-Vector/CVD --
 // Umsetzungsplan "Exakte Faktoren"). Ausgelagert aus LernenDashboard.tsx
@@ -189,6 +191,76 @@ const CVD_TREND_CLASS: Record<"rising" | "falling" | "flat", string> = {
   flat: "text-text-faint",
 };
 
+const DELTA_LEVEL_CLASS: Record<DeltaStrengthLevel, string> = {
+  quiet: "text-text-faint",
+  normal: "text-text-muted",
+  clear: "text-text",
+  strong: "text-accent",
+  extreme: "text-accent font-medium",
+};
+
+function formatDeltaPct(value: number): string {
+  return `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(1)} %`;
+}
+
+// Feste Zeitzone (Tobys Chart-Zeit), damit Server- und Browser-Render gleich
+// aussehen (sonst Hydration-Abweichung bei Uhrzeiten).
+const CHART_TIME_ZONE = "Europe/Zurich";
+
+function chartTime(iso: string, withDate: boolean): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: CHART_TIME_ZONE });
+  return withDate
+    ? `${d.toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", timeZone: CHART_TIME_ZONE })} ${time}`
+    : time;
+}
+
+function DeltaReadingRow({ label, reading, suffix }: { label: string; reading: DeltaReading; suffix?: string }) {
+  const up = reading.deltaPct >= 0;
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs">
+      <span className="text-text-faint tabular">
+        {label}
+        {suffix ? <span className="text-text-faint"> {suffix}</span> : null}
+      </span>
+      <span className="flex items-center gap-2 tabular">
+        <span className={up ? "text-up" : "text-down"}>{formatDeltaPct(reading.deltaPct)}</span>
+        <span className={`w-20 text-right ${DELTA_LEVEL_CLASS[reading.level]}`}>
+          {DELTA_LEVEL_LABEL[reading.level]} · P{Math.round(reading.rank)}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+function DeltaStrengthBlock({ strength }: { strength: CvdDeltaStrength }) {
+  const fourHour = strength.fourHour;
+  const running = strength.fourHourRunning;
+  const share = fourHour?.concentration ? Math.round(fourHour.concentration.share * 100) : null;
+  return (
+    <div className="pt-2 border-t border-border space-y-1.5">
+      <p className="text-[11px] uppercase tracking-[0.12em] text-text-faint">Delta-Stärke (Perzentil je Zeiteinheit)</p>
+      {strength.hours.map((h) => (
+        <DeltaReadingRow key={h.openTime} label={`1h ${chartTime(h.openTime, false)}`} reading={h} suffix={h.complete ? undefined : "(läuft)"} />
+      ))}
+      {fourHour && <DeltaReadingRow label={`4h ${chartTime(fourHour.openTime, true)}`} reading={fourHour} />}
+      {running && (
+        <DeltaReadingRow label={`4h ${chartTime(running.openTime, true)}`} reading={running} suffix={`(läuft, ${running.hoursSoFar}/4 h)`} />
+      )}
+      {fourHour?.concentration && share !== null && (
+        <p className="text-xs text-text-muted leading-relaxed">
+          {share >= 100 ? "Das gesamte Delta" : `${share} % des Deltas`} der 4h-Kerze {chartTime(fourHour.openTime, false)} entstand in der Stunde ab{" "}
+          {chartTime(fourHour.concentration.openTime, false)}
+          {share >= 60 ? " – ein einzelner Stoss, kein breiter Aufbau." : "."}
+        </p>
+      )}
+      <p className="text-[11px] text-text-faint leading-relaxed">
+        P75 heisst: nur jede vierte Kerze dieser Zeiteinheit hat ein grösseres Delta. Beschreibt, wie selten ein Wert ist, nicht, was danach passiert.
+      </p>
+    </div>
+  );
+}
+
 export function CvdFootprintCard({ data }: { data: CvdFootprintData }) {
   return (
     <div className="rounded-lg border border-border bg-surface-raised p-3 space-y-2">
@@ -229,6 +301,8 @@ export function CvdFootprintCard({ data }: { data: CvdFootprintData }) {
           Interpretationshilfe, kein Handelssignal.
         </div>
       )}
+
+      {data.strength && <DeltaStrengthBlock strength={data.strength} />}
     </div>
   );
 }
