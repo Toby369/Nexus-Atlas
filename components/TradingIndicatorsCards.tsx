@@ -215,7 +215,7 @@ function chartTime(iso: string, withDate: boolean): string {
     : time;
 }
 
-function DeltaReadingRow({ label, reading, suffix }: { label: string; reading: DeltaReading; suffix?: string }) {
+function DeltaReadingRow({ label, reading, suffix, volumeHint }: { label: string; reading: DeltaReading; suffix?: string; volumeHint?: boolean }) {
   const up = reading.deltaPct >= 0;
   return (
     <div className="flex items-center justify-between gap-2 text-xs">
@@ -224,6 +224,11 @@ function DeltaReadingRow({ label, reading, suffix }: { label: string; reading: D
         {suffix ? <span className="text-text-faint"> {suffix}</span> : null}
       </span>
       <span className="flex items-center gap-2 tabular">
+        {volumeHint && reading.volumeRatio >= 3 && (
+          <span className="text-accent" title="Volumen als Vielfaches des Medians dieser Zeiteinheit">
+            Vol {reading.volumeRatio.toFixed(0)}×
+          </span>
+        )}
         <span className={up ? "text-up" : "text-down"}>{formatDeltaPct(reading.deltaPct)}</span>
         <span className={`w-20 text-right ${DELTA_LEVEL_CLASS[reading.level]}`}>
           {DELTA_LEVEL_LABEL[reading.level]} · P{Math.round(reading.rank)}
@@ -240,6 +245,19 @@ function DeltaStrengthBlock({ strength }: { strength: CvdDeltaStrength }) {
   return (
     <div className="pt-2 border-t border-border space-y-1.5">
       <p className="text-[11px] uppercase tracking-[0.12em] text-text-faint">Delta-Stärke (Perzentil je Zeiteinheit)</p>
+      {strength.quarters.length > 0 && (
+        <div className="space-y-1.5 pb-1.5">
+          {strength.quarters.map((q) => (
+            <DeltaReadingRow
+              key={q.openTime}
+              label={`15m ${chartTime(q.openTime, false)}`}
+              reading={q}
+              suffix={q.complete ? undefined : "(läuft)"}
+              volumeHint
+            />
+          ))}
+        </div>
+      )}
       {strength.hours.map((h) => (
         <DeltaReadingRow key={h.openTime} label={`1h ${chartTime(h.openTime, false)}`} reading={h} suffix={h.complete ? undefined : "(läuft)"} />
       ))}
@@ -255,7 +273,7 @@ function DeltaStrengthBlock({ strength }: { strength: CvdDeltaStrength }) {
         </p>
       )}
       <p className="text-[11px] text-text-faint leading-relaxed">
-        P75 heisst: nur jede vierte Kerze dieser Zeiteinheit hat ein grösseres Delta. Beschreibt, wie selten ein Wert ist, nicht, was danach passiert.
+        P75 heisst: nur jede vierte Kerze dieser Zeiteinheit hat ein grösseres Delta. Bei 15m zuerst das Volumen lesen (Vol 5× = das Fünffache des Medians), Prozent täuscht bei kleinem Volumen. Beschreibt, wie selten ein Wert ist, nicht, was danach passiert.
       </p>
     </div>
   );

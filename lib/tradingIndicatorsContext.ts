@@ -3,6 +3,7 @@ import { fetchPaged } from "./fetchPaged";
 import {
   bucketHoursTo4h,
   buildDeltaReading,
+  buildQuarterReadings,
   hourConcentration,
   type DeltaReading,
   type HourConcentration,
@@ -446,6 +447,8 @@ export interface CvdDivergence {
 }
 
 export interface CvdDeltaStrength {
+  /** Die letzten 15m-Kerzen (aelteste zuerst), die letzte kann noch laufen. */
+  quarters: DeltaReading[];
   /** Die letzten 1h-Kerzen (aelteste zuerst), die letzte kann noch laufen. */
   hours: DeltaReading[];
   /** Die letzte abgeschlossene 4h-Kerze (UTC-Raster 00/04/08 ...) und ihre Stundenverteilung. */
@@ -510,12 +513,14 @@ export function bucketMinuteFlow(
 // gerechnet.
 const MIN_MINUTES_FOR_COMPLETE_HOUR = 55;
 const STRENGTH_RECENT_HOURS = 6;
+const STRENGTH_RECENT_QUARTERS = 8;
 
 /** Delta-Einordnung (Perzentil je Zeiteinheit) aus den bereits geladenen Stunden, ohne weitere Abfrage. */
 export function buildCvdDeltaStrength(
   candles1h: Candle[],
   flow: { delta: number[]; volume: number[]; minutes: number[] },
-  nowMs: number
+  nowMs: number,
+  minuteRows: { open_time: string; volume: number; taker_buy_base_vol: number | null }[] = []
 ): CvdDeltaStrength | null {
   const hours: HourFlow[] = candles1h.map((c, i) => ({
     openTime: c.openTime,
@@ -542,6 +547,7 @@ export function buildCvdDeltaStrength(
     : null;
 
   return {
+    quarters: buildQuarterReadings(minuteRows, nowMs, STRENGTH_RECENT_QUARTERS),
     hours: recent,
     fourHour: lastComplete && closedReading ? { ...closedReading, concentration: hourConcentration(lastComplete) } : null,
     fourHourRunning: running && runningReading ? { ...runningReading, hoursSoFar: running.hours.length } : null,
@@ -646,7 +652,7 @@ async function computeCvdFootprint(base: TradingIndicatorsBaseData): Promise<Cvd
     latestCumulative: cumulative[cumulative.length - 1] ?? null,
     trend: classifyCvdTrend(delta, cumulative, CVD_TREND_LOOKBACK),
     divergence: detectCvdDivergence(candles1h, cumulative, CVD_DIVERGENCE_LOOKBACK),
-    strength: buildCvdDeltaStrength(candles1h, flow, Date.now()),
+    strength: buildCvdDeltaStrength(candles1h, flow, Date.now(), rows),
     dataAsOf: lastCandle?.openTime ?? null,
   };
 }

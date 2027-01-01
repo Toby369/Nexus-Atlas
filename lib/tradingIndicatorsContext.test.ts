@@ -196,6 +196,7 @@ describe("buildCvdDeltaStrength", () => {
   it("ordnet die letzte abgeschlossene 4h-Kerze ein und nennt die Stunde mit dem Hauptanteil", () => {
     const now = Date.parse("2026-12-31T05:30:00Z"); // 05:00-Stunde laeuft noch
     const s = buildCvdDeltaStrength(candles, flow, now);
+    expect(s?.quarters).toEqual([]);
     expect(s).not.toBeNull();
     expect(s?.fourHour?.openTime).toBe("2026-12-31T00:00:00.000Z");
     expect(s?.fourHour?.level).toBe("clear");

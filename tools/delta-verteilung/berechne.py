@@ -8,8 +8,8 @@ einem temporaeren Cache-Ordner. Nur Python-Standardbibliothek.
 Aufruf (Beispiel, der Stand von 12/2026):
     python3 tools/delta-verteilung/berechne.py --von 2026-06-01 --bis 2026-12-27
 
-Es werden nur vollstaendige Fenster auf dem UTC-Raster gezaehlt (1h: 12 Kerzen,
-4h: 48 Kerzen). Δ % = (2 * Taker-Kauf - Volumen) / Volumen * 100, ausgewertet
+Es werden nur vollstaendige Fenster auf dem UTC-Raster gezaehlt (15m: 3 Kerzen,
+1h: 12 Kerzen, 4h: 48 Kerzen). Δ % = (2 * Taker-Kauf - Volumen) / Volumen * 100, ausgewertet
 wird der Betrag |Δ %|. Perzentile mit linearer Interpolation (wie numpy).
 Die Ausgabe ist ein Textbaustein, der in lib/deltaStrength.ts eingesetzt wird;
 Datum und Kerzenzahl dort im Kopfkommentar mitziehen.
@@ -30,7 +30,7 @@ from pathlib import Path
 BASE = "https://data.binance.vision/data/futures/um"
 SYMBOL = "BTCUSDT"
 INTERVAL_MS = 300_000  # 5m
-WINDOWS = {"1h": 3_600_000, "4h": 14_400_000}
+WINDOWS = {"15m": 900_000, "1h": 3_600_000, "4h": 14_400_000}
 PERCENTILES = (50, 75, 90, 95, 99)
 
 

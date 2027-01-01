@@ -3,6 +3,7 @@ import {
   DELTA_DISTRIBUTION,
   bucketHoursTo4h,
   buildDeltaReading,
+  buildQuarterReadings,
   deltaLevel,
   deltaPercent,
   deltaRank,
@@ -153,5 +154,51 @@ describe("hourConcentration", () => {
       hour("2026-12-31T03:00:00Z", 1000, 0),
     ]);
     expect(hourConcentration(b)).toBeNull();
+  });
+});
+
+describe("15m", () => {
+  it("kennt die Verteilung: +24 % ist auf 15m nur deutlich, auf 1h schon stark", () => {
+    expect(deltaLevel(24, "15m")).toBe("clear");
+    expect(deltaLevel(24, "1h")).toBe("extreme");
+    // Interpolation zwischen P75 und P90: etwa 81 (der echte Rang liegt bei 82)
+    expect(deltaRank(24, "15m")).toBeGreaterThan(79);
+    expect(deltaRank(24, "15m")).toBeLessThan(83);
+  });
+});
+
+describe("buildQuarterReadings", () => {
+  const minute = (iso: string, volume: number, buy: number | null) => ({ open_time: iso, volume, taker_buy_base_vol: buy });
+  const quarter = (startIso: string, n: number, volPerMin: number, buyPerMin: number) =>
+    Array.from({ length: n }, (_, i) => minute(new Date(Date.parse(startIso) + i * 60_000).toISOString(), volPerMin, buyPerMin));
+
+  it("buendelt Minuten auf das UTC-Viertelstundenraster und rechnet Δ", () => {
+    const rows = [...quarter("2026-12-31T00:00:00Z", 15, 10, 7), ...quarter("2026-12-31T00:15:00Z", 15, 10, 3)];
+    const r = buildQuarterReadings(rows, Date.parse("2026-12-31T00:40:00Z"), 8);
+    expect(r).toHaveLength(2);
+    expect(r[0].volume).toBe(150);
+    expect(r[0].delta).toBeCloseTo(60, 6); // 2*105 - 150
+    expect(r[0].deltaPct).toBeCloseTo(40, 6);
+    expect(r[1].deltaPct).toBeCloseTo(-40, 6);
+    expect(r[0].complete).toBe(true);
+    expect(r[1].complete).toBe(true);
+  });
+
+  it("markiert laufende und lueckenhafte Viertelstunden als unvollstaendig", () => {
+    const rows = [...quarter("2026-12-31T00:00:00Z", 10, 10, 5), ...quarter("2026-12-31T00:15:00Z", 15, 10, 5), ...quarter("2026-12-31T00:30:00Z", 4, 10, 5)];
+    const r = buildQuarterReadings(rows, Date.parse("2026-12-31T00:34:30Z"), 8);
+    expect(r.map((x) => x.complete)).toEqual([false, true, false]);
+  });
+
+  it("liefert nur die letzten count Fenster und nimmt fehlende Taker-Werte als 0", () => {
+    const rows = [...quarter("2026-12-31T00:00:00Z", 15, 1, 1), ...quarter("2026-12-31T00:15:00Z", 15, 1, 1), minute("2026-12-31T00:30:00Z", 2, null)];
+    const r = buildQuarterReadings(rows, Date.parse("2026-12-31T01:00:00Z"), 2);
+    expect(r).toHaveLength(2);
+    expect(r[1].openTime).toBe("2026-12-31T00:30:00.000Z");
+    expect(r[1].delta).toBe(-2);
+  });
+
+  it("ignoriert ungueltige Zeitstempel", () => {
+    expect(buildQuarterReadings([minute("kaputt", 1, 1)], Date.now(), 8)).toEqual([]);
   });
 });

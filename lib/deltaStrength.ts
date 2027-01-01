@@ -6,14 +6,14 @@
 // Die Verteilung ist fest hinterlegt (wie PERP_FLAT_THRESHOLD_PCT in
 // spotPerpFlow.ts), keine Abfrage zur Laufzeit. Grundlage: Binance Perp
 // BTCUSDT, 01.06.–27.12.2026, nur vollstaendige Fenster (UTC-Raster),
-// 5040 1h- und 1260 4h-Kerzen, Taker-Daten der 5m-Klines aufsummiert.
+// 20160 15m-, 5040 1h- und 1260 4h-Kerzen, Taker-Daten der 5m-Klines aufsummiert.
 // Neu berechnen: python3 tools/delta-verteilung/berechne.py --von ... --bis ...
 // (liest nur oeffentliche Binance-Daten, gibt den Baustein unten aus).
 // Rein beschreibend: sagt, wie selten ein Wert ist, nicht, was danach passiert.
 // Ein Rueckblick-Test (Teil 1/2, 56 Tage Einzeltrades, 7 Monate Kerzen) fand
 // fuer Delta-basierte Signale keinen stabilen Vorteil.
 
-export type DeltaTimeframe = "1h" | "4h";
+export type DeltaTimeframe = "15m" | "1h" | "4h";
 export type DeltaStrengthLevel = "quiet" | "normal" | "clear" | "strong" | "extreme";
 
 /** Perzentile von |Δ %| (Betrag, in Prozentpunkten). */
@@ -28,6 +28,7 @@ export interface DeltaDistribution {
 }
 
 export const DELTA_DISTRIBUTION: Record<DeltaTimeframe, DeltaDistribution> = {
+  "15m": { p50: 12.3, p75: 20.7, p90: 29.6, p95: 35.7, p99: 46.5, medianVolume: 1099 },
   "1h": { p50: 6.9, p75: 12.2, p90: 17.8, p95: 21.5, p99: 29.7, medianVolume: 4945 },
   "4h": { p50: 4.0, p75: 7.0, p90: 10.0, p95: 12.7, p99: 18.1, medianVolume: 21612 },
 };
@@ -114,6 +115,50 @@ export function buildDeltaReading(input: {
     volumeRatio: input.volume / DELTA_DISTRIBUTION[input.tf].medianVolume,
     complete: input.complete,
   };
+}
+
+// --- 15m aus Minutenkerzen ---------------------------------------------------
+
+const QUARTER_MS = 900_000;
+const MIN_MINUTES_FOR_COMPLETE_QUARTER = 14;
+
+export interface MinuteFlowRow {
+  open_time: string;
+  volume: number;
+  taker_buy_base_vol: number | null;
+}
+
+/**
+ * Die letzten `count` Viertelstunden (UTC-Raster :00/:15/:30/:45) aus Minutenkerzen,
+ * aelteste zuerst. Eine Viertelstunde gilt als vollstaendig, wenn sie vorbei ist und
+ * mindestens 14 von 15 Minuten da sind. Nicht abgeschlossene Fenster bleiben enthalten
+ * (complete=false), damit die laufende Kerze sichtbar ist.
+ */
+export function buildQuarterReadings(rows: MinuteFlowRow[], nowMs: number, count: number): DeltaReading[] {
+  const map = new Map<number, { volume: number; delta: number; minutes: number }>();
+  for (const r of rows) {
+    const t = Date.parse(r.open_time);
+    if (!Number.isFinite(t) || !Number.isFinite(r.volume)) continue;
+    const key = Math.floor(t / QUARTER_MS) * QUARTER_MS;
+    const cur = map.get(key) ?? { volume: 0, delta: 0, minutes: 0 };
+    cur.volume += r.volume;
+    cur.delta += 2 * (r.taker_buy_base_vol ?? 0) - r.volume;
+    cur.minutes += 1;
+    map.set(key, cur);
+  }
+  return [...map.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .slice(-count)
+    .map(([key, v]) =>
+      buildDeltaReading({
+        openTime: new Date(key).toISOString(),
+        volume: v.volume,
+        delta: v.delta,
+        tf: "15m",
+        complete: key + QUARTER_MS <= nowMs && v.minutes >= MIN_MINUTES_FOR_COMPLETE_QUARTER,
+      })
+    )
+    .filter((r): r is DeltaReading => r !== null);
 }
 
 // --- 1h -> 4h ---------------------------------------------------------------
