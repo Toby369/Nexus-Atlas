@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4h-Footprint: interaktive Lernkarten</title>
+<style>
+:root{--bg:#0b0f1a;--card:#121829;--line:#222b44;--tx:#e6e9f0;--mut:#9aa4bd;--bid:#e0525a;--ask:#2a9d8f;--poc:#f2c94c;--buy:#8dffb0;--sell:#ffb3b3;--acc:#5ee0d0;--amb:#f2994a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"DejaVu Sans",sans-serif;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:760px;margin:0 auto;padding:10px 12px 200px}
+h1{font-size:19px;margin:4px 0 2px}
+.sub{color:var(--mut);font-size:13px;margin:0 0 8px}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.badge{background:#1b2440;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--acc);white-space:nowrap}
+.pbar{flex:1;height:6px;background:#1b2440;border-radius:3px;overflow:hidden}
+.pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+.fig{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;cursor:pointer;user-select:none}
+.fig svg{display:block;width:100%;height:auto}
+.legend{font-size:11.5px;color:var(--mut);margin:6px 2px 0;display:flex;flex-wrap:wrap;gap:4px 12px}
+.txt{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:10px;cursor:pointer;user-select:none}
+.tag{display:inline-block;font-size:11px;letter-spacing:.08em;font-weight:700;border-radius:6px;padding:2px 8px;margin-bottom:6px}
+.tag.q{background:#3a2f12;color:var(--poc)}.tag.a{background:#12332f;color:var(--acc)}.tag.s{background:#1b2440;color:var(--mut)}
+.txt h2{font-size:17px;margin:2px 0 6px}
+.txt .qline{color:var(--mut);font-size:14px;margin:0 0 8px;padding-left:10px;border-left:3px solid #3a2f12}
+.txt p{margin:0 0 8px}
+.b{color:#ff8a91;font-weight:700}.a{color:#3fd0bd;font-weight:700}.p{color:var(--poc);font-weight:700}.g{color:var(--buy);font-weight:700}.r{color:var(--sell);font-weight:700}.w{color:var(--amb);font-weight:700}
+.hint{color:var(--mut);font-size:12.5px;margin-top:8px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#0e1424;border-top:1px solid var(--line);padding:8px 12px calc(10px + env(safe-area-inset-bottom))}
+.bar .in{max-width:760px;margin:0 auto}
+.tm{height:3px;background:#1b2440;border-radius:2px;overflow:hidden;margin-bottom:8px}
+.tm i{display:block;height:100%;width:0;background:var(--poc)}
+.row{display:flex;gap:8px}
+button,select{font:inherit;color:var(--tx);background:#1b2440;border:1px solid #2c3760;border-radius:10px;min-height:46px;padding:0 12px}
+button{flex:1;cursor:pointer}
+button:active{background:#26325a}
+button.pri{background:#17534b;border-color:#2a9d8f}
+button.on{background:#17534b;border-color:#2a9d8f}
+.row2{margin-top:8px}
+.row2 .seg{flex:3;display:flex;gap:0}
+.row2 .seg button{border-radius:0;min-height:40px;font-size:14px}
+.row2 .seg button:first-child{border-radius:10px 0 0 10px}.row2 .seg button:last-child{border-radius:0 10px 10px 0}
+.row2 select{flex:2;min-height:40px;font-size:14px;min-width:0}
+.sp{font-size:12px;color:var(--mut);align-self:center;flex:0 0 auto}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+#fig>*{animation:fade .35s}
+</style></head>
+<body>
+<div class="wrap">
+ <h1>4h-Footprint: interaktive Lernkarten</h1>
+ <p class="sub">BTCUSDT Perp · Binance · 29.12. 21:00 bis 31.12. ≈11:30 (Chartzeit) · 4h, 1h und 15m · Werte aus den Screenshots abgelesen</p>
+ <div class="top"><span class="badge" id="badge">Karte</span><div class="pbar"><i id="pb"></i></div></div>
+ <div class="fig" id="figbox"><svg id="fig" viewBox="0 0 400 372" role="img" aria-label="4h-Footprint-Grafik"></svg>
+  <div class="legend"><span><b style="color:#ff8a91">Rot</b> links = Bid (Verkäufer)</span><span><b style="color:#3fd0bd">Türkis</b> rechts = Ask (Käufer)</span><span><b style="color:#f2c94c">Gelb</b> = POC</span></div></div>
+ <div class="txt" id="txt"></div>
+ <p class="hint">Tippe aufs Bild oder den Text für den nächsten Schritt, oder nutze Auto-Wiedergabe. Tastatur: → / Leertaste weiter, ← zurück, P Auto. Das ist eine Lernübung und <b>keine Anlageberatung</b>.</p>
+</div>
+<div class="bar"><div class="in">
+ <div class="tm"><i id="tm"></i></div>
+ <div class="row"><button id="bPrev">◀ Zurück</button><button id="bAuto" class="pri">▶ Auto</button><button id="bNext">Weiter ▶</button></div>
+ <div class="row row2"><span class="sp">Tempo</span><div class="seg"><button data-s="0">Langsam</button><button data-s="1" class="on">Normal</button><button data-s="2">Schnell</button></div><select id="jump" aria-label="Springe zu Karte"></select></div>
+</div></div>
+<script>
+const $=s=>document.querySelector(s),NS='http://www.w3.org/2000/svg';
+function el(n,a,t){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!==undefined)e.textContent=t;return e}
+const C={bid:'#e0525a',ask:'#2a9d8f',poc:'#f2c94c',up:'#4caf50',dn:'#e8336d',mut:'#8a94b0',tx:'#e6e9f0',bg:'#0b0f1a',buy:'#8dffb0',sell:'#ffb3b3',amb:'#f2994a',cy:'#1fd1c1',pu:'#c26bd6'};
+const CURP=50758.4;
+const nf=n=>String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,"'");
+const fk=v=>v>=1000?(v/1000).toFixed(1)+'k':String(Math.round(v));
+const sg=v=>(v>=0?'+':'−')+fk(Math.abs(v));
+function T(g,x,y,s,o){const t=el('text',Object.assign({x,y,fill:C.tx,'font-size':10,'paint-order':'stroke',stroke:C.bg,'stroke-width':3,'stroke-linejoin':'round'},o||{}),s);g.append(t);return t}
+function AR(g,x1,y1,x2,y2,col,mk,w,dash){g.append(el('line',{x1,y1,x2,y2,stroke:C.bg,'stroke-width':w+3,'stroke-linecap':'round'}));g.append(el('line',{x1,y1,x2,y2,stroke:col,'stroke-width':w,'marker-end':'url(#'+mk+')','stroke-dasharray':dash||'none','stroke-linecap':'round'}))}
+const DEFS='<defs>'+[['mP','#f2c94c'],['mG','#8dffb0'],['mR','#ffb3b3'],['mW','#e6e9f0'],['mC','#1fd1c1']].map(([i,c])=>`<marker id="${i}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path d="M0,0L10,5L0,10z" fill="${c}"/></marker>`).join('')+'</defs>';
+
+/* ---------------- Daten (abgelesen) ---------------- */
+const CD=[
+ {t:'21:00',date:'29.12.',h:48290,l:47830,poc:48050,vol:'21k',d:'+2.6k',dp:'+12 %'},
+ {t:'01:00',date:'30.12.',h:48500,l:47830,poc:48150,vol:'26k',d:'−569',dp:'−2 %'},
+ {t:'05:00',h:48900,l:47650,o:47870,c:48620,poc:48650,inc:1},
+ {t:'09:00',h:49000,l:48500,o:48620,c:48850,poc:48650,vol:'21k',d:'−40',dp:'0 %'},
+ {t:'13:00',h:49260,l:48500,o:48850,c:48950,poc:48850,vol:'48k',d:'+582',dp:'+1 %'},
+ {t:'17:00',h:48950,l:48200,o:48950,c:48370,poc:48250,vol:'30k',d:'−2.2k',dp:'−7 %'},
+ {t:'21:00',h:50170,l:48215,o:48370,c:49960,poc:49750,inc:1},
+ {t:'01:00',date:'31.12.',h:51800,l:49900,o:49960,c:51110,poc:50850,vol:'84k',d:'+6.8k',dp:'+8 %'},
+ {t:'05:00',h:51470,l:50820,o:51110,c:51252,poc:51250,vol:'34k',d:'−503',dp:'−1 %'},
+ {t:'09:00',h:51295.5,l:50627.4,o:51252.4,c:50758.4,poc:50850,vol:'21k',d:'−675',dp:'−3 %',live:1}
+];
+const LAD={
+ c7:{head:'4h 21:00 (30.12.) · unvollständig',rows:[[50100,232,490],[50000,1100,1200],[49900,1800,1700],[49800,1400,1700],[49700,2100,1800,1],[49600,259,323],{gap:5},[49000,806,1200],[48900,1900,1600],[48800,1800,1700],[48700,866,1000],[48600,380,573],[48500,380,582],[48400,1300,1600],[48300,1700,1500],[48200,1200,1100]],rh:22,foot:'nur sichtbare Zeilen',bull:1},
+ c8:{pnote:'Ask 1.27×',head:'4h 01:00 (31.12.) · Vol 84k · Δ +6.8k (+8 %)',rows:[[51600,811,1500],[51500,2400,3100],[51400,3600,3300],[51300,773,953],[51200,1500,1200],[51100,1600,2200],[51000,4000,5100],[50900,5400,5600],[50800,7100,9000,1],[50700,5400,4800],[50600,1100,1300],[50500,0,912],[50400,1200,1900],[50300,489,681],[50200,459,1200],[50100,651,765],[50000,1100,1100],[49900,702,687]],rh:19,body:[49900,51000],wick:[51100,51600],o:49960,c:51110,bull:1,foot:'Anzeige: Vol 84k · Δ +6.8k'},
+ c9:{head:'4h 05:00 (31.12.) · Vol 34k · Δ −503 (−1 %)',rows:[[51400,461,641],[51300,2500,2800],[51200,6400,6300,1],[51100,3700,3200],[51000,1600,1400],[50900,1600,1600],[50800,918,716]],rh:36,o:51110,c:51252,bull:1,foot:'Anzeige: Vol 34k · Δ −503'},
+ c10:{cur:50867.5,head:'4h 09:00 (31.12.), Stand ≈11:08 · Vol 19k · Δ −553',rows:[[51200,308,370],[51100,1400,1400],[51000,2000,1900],[50900,1000,771],[50800,2700,2900,1],[50700,1500,1500],[50600,691,328]],rh:36,o:51252.4,c:50867.5,bull:0,body:[50800,51200],foot:'Anzeige: Vol 19k · Δ −553'},
+ h01:{head:'1h 01:00 (31.12.) · Vol 34k · Δ +5.6k (+16 %)',rows:[[51100,300,534],[51000,854,1900],[50900,1500,1900],[50800,3100,4400,1],[50700,2700,2700],[50600,962,1200],[50500,348,912],[50400,1200,1900],[50300,489,681],[50200,459,1200],[50100,651,765],[50000,1100,1100],[49900,702,687]],rh:24,o:49960,c:51090,bull:1,body:[49900,51000],pnote:'Ask 1.4×',tags:{imb:[[50600,'3.4×'],[50400,'3.9×']]},foot:'Anzeige: Vol 34k · Δ +5.6k'},
+ h02:{head:'1h 02:00 (31.12.) · Vol 31k · Δ +119 (0 %)',rows:[[51600,811,1500],[51500,2400,3100],[51400,3600,3300,1],[51300,773,953],[51200,1500,1100],[51100,766,862],[51000,1400,1100],[50900,1700,1300],[50800,1100,1100],[50700,1500,1300]],rh:30,o:51090,c:50910,bull:0,body:[50900,51000],wick:[51100,51600],wlab:'oberer Docht',pnote:'Bid 1.1×',split:{at:51300,up:"ab 51'400: Δ +1.1k",lo:'darunter: Δ −1.0k'},foot:'Anzeige: Vol 31k · Δ +119'},
+ h07:{head:'1h 07:00 (31.12.) · Vol 7.8k · Δ −1.3k (−17 %)',rows:[[51400,96,94],[51300,712,429],[51200,830,662],[51100,1500,1100,1],[51000,1100,810],[50900,216,164]],rh:40,o:51350,c:50965,bull:0,body:[50900,51300],pnote:'Bid 1.4×',tags:{imb:[[51300,'7.6× (dünn)']]},foot:'Anzeige: Vol 7.8k · Δ −1.3k'},
+ h10:{head:'1h 10:00 (31.12.) · Vol 12k · Δ −365 (−3 %)',rows:[[51000,448,454],[50900,957,715],[50800,2400,2700,1],[50700,1500,1500],[50600,691,328]],rh:44,o:50985,c:50860,bull:0,body:[50800,50900],pnote:'Ask 1.1×',foot:'Anzeige: Vol 12k · Δ −365'},
+ h22:{head:'1h 22:00 (30.12.) · Vol 16k · Δ +1.2k (+7 %)',rows:[[49000,806,1200],[48900,1900,1600],[48800,1800,1700,1],[48700,866,1000],[48600,380,573],[48500,380,582],[48400,576,930],[48300,346,549],[48200,426,534]],rh:30,o:48270,c:48830,bull:1,body:[48200,48800],pnote:'Bid ≈ Ask',foot:'Anzeige: Vol 16k · Δ +1.2k'}
+};
+
+/* ---------------- Übersichts-Grafik ---------------- */
+const X0=44,ST=35.2,Y=p=>18+(52000-p)/4500*290,CX=i=>X0+ST/2+ST*i;
+function ov(sp){
+ const svg=$('#fig');svg.setAttribute('viewBox','0 0 400 372');svg.innerHTML=DEFS;
+ const o=sp.o||[],foc=sp.focus||null,has=k=>o.includes(k);
+ const G=el('g',{});svg.append(G);
+ for(let p=47500;p<=52000;p+=500){G.append(el('line',{x1:X0,y1:Y(p),x2:396,y2:Y(p),stroke:'#1a2236','stroke-width':1}));T(G,40,Y(p)+3,nf(p),{'text-anchor':'end',fill:C.mut,'font-size':8.5,'stroke-width':0})}
+ if(has('band')){G.append(el('rect',{x:X0,y:Y(51110),width:352,height:Y(50560)-Y(51110),fill:C.mut,opacity:.13}));T(G,48,Y(50560)-4,"graue Zone im Chart ≈ 50'560–51'110",{fill:C.mut,'font-size':8.5})}
+ if(has('hiZone')){G.append(el('rect',{x:X0,y:Y(51740),width:352,height:Y(51460)-Y(51740),fill:C.bid,opacity:.16,stroke:C.bid,'stroke-dasharray':'3 3','stroke-width':.8}));T(G,48,Y(51740)+10,"Hoch / Widerstand 51'460–51'740 (15m-Zone, aktuell Verkäufer)",{fill:C.sell,'font-size':8.5})}
+ if(has('zone15')){G.append(el('rect',{x:X0,y:Y(47710),width:352,height:Y(47620)-Y(47710),fill:C.amb,opacity:.25}));T(G,48,Y(47620)-4,"15 zone 47'600–47'700",{fill:C.amb,'font-size':8.5})}
+ if(has('levels')){[[51740,"51'740",C.sell,0],[50669,"50'669",C.cy,0],[50272.6,"50'272.6",C.cy,0],[49833.4,"49'833.4",C.mut,1],[49299.9,"49'299.9 (15m level)",C.poc,0]].forEach(([p,l,c,d])=>{G.append(el('line',{x1:X0,y1:Y(p),x2:396,y2:Y(p),stroke:c,'stroke-width':1,'stroke-dasharray':d?'4 3':'none',opacity:.75}));T(G,394,Y(p)-2.5,l,{'text-anchor':'end',fill:c,'font-size':8.5})})}
+ if(has('walls')){const S=[[51650,28.2],[51490,64.6],[51380,59.7],[51260,56]],B=[[50510,37.6],[50250,76],[50130,58.5],[50010,53.1]];
+  S.forEach(([p,m])=>{G.append(el('line',{x1:330,y1:Y(p),x2:396,y2:Y(p),stroke:C.bid,'stroke-width':1.5+m/25}));T(G,326,Y(p)+3,m.toFixed(1),{'text-anchor':'end',fill:C.sell,'font-size':8})});
+  B.forEach(([p,m])=>{G.append(el('line',{x1:330,y1:Y(p),x2:396,y2:Y(p),stroke:C.ask,'stroke-width':1.5+m/25}));T(G,326,Y(p)+3,m.toFixed(1),{'text-anchor':'end',fill:'#7fe3d5','font-size':8})});
+  T(G,394,Y(51880),"Verkaufswände Σ 209 Mio $",{'text-anchor':'end',fill:C.sell,'font-size':9,'font-weight':700});
+  T(G,394,Y(50040),"Kaufwände Σ 225 Mio $",{'text-anchor':'end',fill:'#7fe3d5','font-size':9,'font-weight':700})}
+ if(has('trend')){const s=53,v0=47617;G.append(el('line',{x1:CX(0)-18,y1:Y(v0-.5*s),x2:CX(9)+18,y2:Y(v0+9.5*s),stroke:C.pu,'stroke-width':2}));T(G,CX(3)+30,Y(47617+3*s)+22,'4h-Trend: steigende Unterstützung (3 Berührungen)',{fill:C.pu,'font-size':8.5,'font-weight':600})}
+ if(has('rangeLow')){G.append(el('line',{x1:CX(3)-16,y1:Y(48500),x2:CX(6)+16,y2:Y(48500),stroke:C.amb,'stroke-dasharray':'4 3','stroke-width':1.2}));T(G,CX(3)-16,Y(48500)+11,"Spannen-Tief ≈ 48'500",{fill:C.amb,'font-size':8.5});G.append(el('circle',{cx:CX(5),cy:Y(48200),r:6,fill:'none',stroke:C.amb,'stroke-width':1.6}));T(G,CX(5)-4,Y(48200)+15,'Tief 48\'200',{'text-anchor':'middle',fill:C.amb,'font-size':8.5})}
+ // Kerzen
+ CD.forEach((c,i)=>{const g=el('g',{opacity:foc&&!foc.includes(i)?.28:1}),cx=CX(i);G.append(g);
+  const col=c.o==null?C.mut:(c.c>=c.o?C.up:C.dn);
+  g.append(el('line',{x1:cx,y1:Y(c.h),x2:cx,y2:Y(c.l),stroke:col,'stroke-width':1.6}));
+  if(c.o!=null){const yt=Y(Math.max(c.o,c.c)),hh=Math.max(2,Math.abs(Y(c.o)-Y(c.c)));g.append(el('rect',{x:cx-9,y:yt,width:18,height:hh,fill:col,opacity:c.inc?.45:.88,stroke:c.inc?C.amb:'none','stroke-dasharray':'3 2'}))}
+  g.append(el('rect',{x:cx-13,y:Y(c.poc)-2,width:26,height:4,fill:C.poc,rx:1}));
+  T(g,cx,324,c.t,{'text-anchor':'middle','font-size':8.5,fill:C.mut,'stroke-width':0});
+  if(c.date)T(g,cx,334,c.date,{'text-anchor':'middle','font-size':8,fill:C.mut,'stroke-width':0});
+  if(c.inc){T(g,cx,350,'unvollst.',{'text-anchor':'middle','font-size':8,fill:C.amb,'stroke-width':0,'font-style':'italic'})}
+  else{T(g,cx,350,c.vol,{'text-anchor':'middle','font-size':9,'stroke-width':0});T(g,cx,364,c.dp,{'text-anchor':'middle','font-size':9,'font-weight':700,fill:c.dp.startsWith('+')?C.buy:(c.dp.startsWith('−')?C.sell:C.mut),'stroke-width':0})}
+  if(c.live)T(g,cx,334,'läuft',{'text-anchor':'middle','font-size':8,fill:C.cy,'stroke-width':0})});
+ T(G,6,350,'Vol',{fill:C.mut,'font-size':8.5,'stroke-width':0});T(G,6,364,'Δ %',{fill:C.mut,'font-size':8.5,'stroke-width':0});
+ if(has('statsRow'))G.append(el('rect',{x:CX(7)-17,y:340,width:34,height:28,fill:'none',stroke:C.poc,'stroke-width':1.6,rx:3}));
+ if(has('incBoxes'))[2,6].forEach(i=>{const c=CD[i];G.append(el('rect',{x:CX(i)-16,y:Y(c.h)-8,width:32,height:Y(c.l)-Y(c.h)+16,fill:C.amb,opacity:.1,stroke:C.amb,'stroke-dasharray':'4 3','stroke-width':1.3}));T(G,CX(i),Y(c.h)-11,'unvollst.',{'text-anchor':'middle',fill:C.amb,'font-size':9,'font-weight':700})});
+ if(has('impulse')){T(G,CX(6)-14,Y(49150),"+1'580 $",{'text-anchor':'end',fill:C.buy,'font-size':10,'font-weight':700});T(G,CX(6)-14,Y(49150)+12,'(+3.3 %)',{'text-anchor':'end',fill:C.buy,'font-size':9})}
+ if(has('wickc8')){G.append(el('rect',{x:CX(7)-13,y:Y(51800),width:26,height:Y(51110)-Y(51800),fill:C.amb,opacity:.16,stroke:C.amb,'stroke-dasharray':'3 2'}));T(G,CX(7)-17,Y(51800)+3,'Docht ≈ 690 $',{'text-anchor':'end',fill:C.amb,'font-size':9,'font-weight':700})}
+ if(has('chain')){const ix=[3,4,5,7,8,9];for(let k=0;k<ix.length-1;k++){const a=CD[ix[k]],b=CD[ix[k+1]],skip=ix[k+1]-ix[k]>1;AR(G,CX(ix[k])+15,Y(a.poc),CX(ix[k+1])-15,Y(b.poc),C.poc,'mP',2,skip?'2 3':'5 3')}
+  T(G,CX(5)+22,Y(49300),'(21:00 unvollst.)',{fill:C.amb,'font-size':8.5})}
+ if(has('retest')){G.append(el('line',{x1:CX(7)+15,y1:Y(50850),x2:CX(9)-15,y2:Y(50850),stroke:C.poc,'stroke-width':1.4,'stroke-dasharray':'2 2'}));T(G,CX(8),Y(50850)+17,"gleiche Zeile",{'text-anchor':'middle',fill:C.poc,'font-size':9,'font-weight':700});T(G,CX(8),Y(50850)+27,"50'800–900 = Retest",{'text-anchor':'middle',fill:C.poc,'font-size':9,'font-weight':700})}
+ if(has('price')){G.append(el('line',{x1:X0,y1:Y(CURP),x2:396,y2:Y(CURP),stroke:C.cy,'stroke-width':1,'stroke-dasharray':'2 3'}));G.append(el('rect',{x:354,y:Y(CURP)-7,width:42,height:14,fill:C.cy,rx:3}));T(G,375,Y(CURP)+3,"50'758",{'text-anchor':'middle',fill:'#04201d','font-size':8.5,'font-weight':700,'stroke-width':0})}
+ if(has('scen')){AR(G,312,Y(CURP),312,Y(51700),C.buy,'mG',3);T(G,306,Y(51350),"bullisch: Close > 51'470",{'text-anchor':'end',fill:C.buy,'font-size':9,'font-weight':700});T(G,306,Y(51350)+10,"stark: > 51'740",{'text-anchor':'end',fill:C.buy,'font-size':9});
+  AR(G,312,Y(CURP),312,Y(50560),C.sell,'mR',3);T(G,306,Y(50660)+4,"bärisch: Close < 50'560",{'text-anchor':'end',fill:C.sell,'font-size':9,'font-weight':700})}
+}
+
+/* ---------------- Ladder-Grafik ---------------- */
+function lad(sp){
+ const L=LAD[sp.k],svg=$('#fig'),rows=L.rows,mode=sp.mode||'bars',hl=sp.hl||[],cur=L.cur||CURP;
+ const RH=L.rh,top=48,items=[];let y=top;
+ rows.forEach(r=>{if(r.gap){items.push({gap:r.gap,y,h:RH*1.5});y+=RH*1.5}else{items.push({lo:r[0],b:r[1],a:r[2],poc:r[3],y,h:RH});y+=RH}});
+ const real=items.filter(i=>!i.gap),sb=real.reduce((s,r)=>s+r.b,0),sa=real.reduce((s,r)=>s+r.a,0);
+ const extra=(hl.includes('split')&&L.split)?16:0;
+ const H=y+56+extra;svg.setAttribute('viewBox','0 0 400 '+H);svg.innerHTML=DEFS;const G=el('g',{});svg.append(G);
+ const CXX=200,fs=RH>=30?13:(RH>=21?11.5:10.5);
+ T(G,6,16,'Kerze '+L.head,{'font-size':11.5,'font-weight':700,'stroke-width':0});
+ const mb=Math.max(...real.map(r=>r.b)),ma=Math.max(...real.map(r=>r.a)),sc=Math.min(120/mb,132/ma);
+ const dm=Math.max(...real.map(r=>Math.abs(r.a-r.b))),sd=125/dm;
+ T(G,CXX-8,36,mode==='delta'?'◄ Δ negativ':'◄ Bid',{'text-anchor':'end',fill:C.bid,'font-size':12,'font-weight':700,'stroke-width':0});
+ T(G,CXX+8,36,mode==='delta'?'Δ positiv ►':'Ask ►',{fill:C.ask,'font-size':12,'font-weight':700,'stroke-width':0});
+ const byLo=lo=>real.find(r=>r.lo===lo);
+ const band=(a,b,col,lab,op)=>{const A=byLo(a),B=byLo(b);if(!A||!B)return;const y1=Math.min(A.y,B.y),y2=Math.max(A.y+A.h,B.y+B.h);G.append(el('rect',{x:0,y:y1,width:400,height:y2-y1,fill:col,opacity:op||.12}));if(lab)T(G,396,y1+11,lab,{'text-anchor':'end',fill:col,'font-size':9.5,'font-weight':700})};
+ if(hl.includes('body')&&L.body)band(L.body[0],L.body[1],L.bull?C.up:C.dn,'Körper',.13);
+ if(hl.includes('wick')&&L.wick)band(L.wick[0],L.wick[1],C.amb,L.wlab||"oberer Docht (über 51'100)",.14);
+ items.forEach((r,i)=>{
+  if(r.gap){G.append(el('rect',{x:0,y:r.y+2,width:400,height:r.h-4,fill:C.amb,opacity:.08,stroke:C.amb,'stroke-dasharray':'5 4','stroke-width':1}));T(G,CXX,r.y+r.h/2+4,`${r.gap} Zeilen ohne Daten (unvollst.)`,{'text-anchor':'middle',fill:C.amb,'font-size':10.5,'font-weight':700,'stroke-width':0});return}
+  if(i%2===0)G.append(el('rect',{x:0,y:r.y,width:400,height:r.h,fill:'#fff',opacity:.03}));
+  T(G,4,r.y+r.h/2+3.5,nf(r.lo),{fill:C.mut,'font-size':9,'stroke-width':0});
+  const yb=r.y+2.5,hh=r.h-5;
+  if(mode==='delta'){const d=r.a-r.b,w=Math.abs(d)*sd,pos=d>=0;
+   if(w>0.5)G.append(el('rect',{x:pos?CXX:CXX-w,y:yb,width:w,height:hh,fill:pos?C.ask:C.bid,opacity:.92}));
+   T(G,pos?CXX+w+4:CXX-w-4,r.y+r.h/2+fs*.35,sg(d),{'text-anchor':pos?'start':'end','font-size':fs,'font-weight':r.poc?800:600,fill:pos?C.buy:C.sell,'stroke-width':3.5});
+  }else{const bw=r.b*sc,aw=r.a*sc;
+   if(bw>0)G.append(el('rect',{x:CXX-bw,y:yb,width:bw,height:hh,fill:C.bid,opacity:.92}));if(aw>0)G.append(el('rect',{x:CXX,y:yb,width:aw,height:hh,fill:C.ask,opacity:.92}));
+   if(r.b>0)T(G,CXX-bw-4,r.y+r.h/2+fs*.35,fk(r.b),{'text-anchor':'end','font-size':fs,'font-weight':r.poc?800:500,'stroke-width':3.5});
+   T(G,CXX+aw+4,r.y+r.h/2+fs*.35,fk(r.a),{'font-size':fs,'font-weight':r.poc?800:500,'stroke-width':3.5});
+   r.bw=bw;r.aw=aw}
+ });
+ G.append(el('line',{x1:CXX,y1:top,x2:CXX,y2:y,stroke:'#5a6385','stroke-width':1}));
+ if(hl.includes('poc')){const r=real.find(r=>r.poc);if(r){const bw=mode==='delta'?30:r.bw,aw=mode==='delta'?(r.a-r.b)*sd:r.aw;G.append(el('rect',{x:CXX-(mode==='delta'?10:bw)-3,y:r.y+1,width:(mode==='delta'?aw+13:bw+aw+6),height:r.h-2,fill:'none',stroke:C.poc,'stroke-width':2.4}));
+   T(G,396,r.y+r.h/2+4,'POC',{'text-anchor':'end',fill:C.poc,'font-size':11,'font-weight':800})}}
+ const priceY=p=>{const r=real.find(r=>p>=r.lo&&p<r.lo+100);return r?r.y+(1-(p-r.lo)/100)*r.h:null};
+ if(hl.includes('cur')){const yy=priceY(cur);if(yy!=null){G.append(el('line',{x1:0,y1:yy,x2:400,y2:yy,stroke:C.cy,'stroke-width':1.5,'stroke-dasharray':'4 3'}));T(G,396,yy-3,"Kurs "+nf(Math.round(cur)),{'text-anchor':'end',fill:C.cy,'font-size':9.5,'font-weight':700})}}
+ if(hl.includes('close')&&L.c){const yy=priceY(L.c);if(yy!=null){G.append(el('line',{x1:0,y1:yy,x2:400,y2:yy,stroke:C.buy,'stroke-width':1.4}));T(G,396,yy-3,'Schluss',{'text-anchor':'end',fill:C.buy,'font-size':9.5,'font-weight':700})}}
+ if(hl.includes('open')&&L.o){const yy=priceY(L.o);if(yy!=null){G.append(el('line',{x1:0,y1:yy,x2:400,y2:yy,stroke:C.mut,'stroke-width':1.2,'stroke-dasharray':'3 3'}));T(G,396,yy+11,'Eröffn.',{'text-anchor':'end',fill:C.mut,'font-size':9.5,'font-weight':700})}}
+ if(hl.includes('low')){const r=real[real.length-1];G.append(el('rect',{x:CXX-r.bw-5,y:r.y+1,width:r.bw+r.aw+10,height:r.h-2,fill:'none',stroke:C.sell,'stroke-width':2,'stroke-dasharray':'4 3'}));T(G,396,r.y+r.h/2+4,'Bid 2.1×',{'text-anchor':'end',fill:C.sell,'font-size':10.5,'font-weight':800})}
+ if(hl.includes('pocnote')&&L.pnote){const r=real.find(r=>r.poc);T(G,396,r.y-4,L.pnote,{'text-anchor':'end',fill:C.poc,'font-size':10,'font-weight':700})}
+ hl.filter(h=>h.startsWith('tag:')).forEach(h=>{((L.tags&&L.tags[h.slice(4)])||[]).forEach(([lo,txt,col])=>{const r=byLo(lo);if(!r)return;G.append(el('rect',{x:2,y:r.y+1,width:396,height:r.h-2,fill:'none',stroke:col||C.amb,'stroke-dasharray':'4 3','stroke-width':1.4}));T(G,396,r.y+r.h/2+4,txt,{'text-anchor':'end',fill:col||C.amb,'font-size':11,'font-weight':800})})});
+ if(hl.includes('trap')){const A=byLo(51600),B=byLo(51100),y1=A.y,y2=B.y+B.h,yy=priceY(cur);
+  G.append(el('path',{d:`M 342 ${y1+4} L 342 ${yy-2}`,stroke:C.cy,'stroke-width':2.5,'marker-end':'url(#mC)',fill:'none','stroke-dasharray':'5 3'}));
+  T(G,338,(y1+y2)/2+10,'12.3k Ask',{'text-anchor':'end',fill:C.buy,'font-size':10,'font-weight':800});T(G,338,(y1+y2)/2+22,"Ø ≈ 51'420",{'text-anchor':'end',fill:C.buy,'font-size':10,'font-weight':800});
+  T(G,346,(yy+y1)/2+60,'−'+nf(Math.round((51420-cur)/10)*10)+' $',{fill:C.cy,'font-size':11,'font-weight':800})}
+ if(hl.includes('wickd')){const A=byLo(51600),B=byLo(51100);const y1=A.y,y2=B.y+B.h;G.append(el('path',{d:`M 388 ${y1+2} L 394 ${y1+2} L 394 ${y2-2} L 388 ${y2-2}`,stroke:C.amb,'stroke-width':2,fill:'none'}));T(G,386,(y1+y2)/2-2,'+1.6k',{'text-anchor':'end',fill:C.amb,'font-size':12,'font-weight':800});T(G,386,(y1+y2)/2+11,'(23 %)',{'text-anchor':'end',fill:C.amb,'font-size':10})}
+ const d=sa-sb,yy=y+18;
+ T(G,CXX,yy,`Σ Bid ${fk(sb)}   Σ Ask ${fk(sa)}   Δ ${sg(d)}`,{'text-anchor':'middle','font-size':12,'font-weight':700,'stroke-width':0});
+ T(G,CXX,yy+16,L.foot+(sp.k==='c7'?' · Summen lückenhaft':' · Zeilen = 100 $, Beschriftung = untere Kante'),{'text-anchor':'middle',fill:C.mut,'font-size':10,'stroke-width':0});
+ if(hl.includes('split')&&L.split){const r=byLo(L.split.at);G.append(el('line',{x1:0,y1:r.y,x2:400,y2:r.y,stroke:C.amb,'stroke-width':1.8,'stroke-dasharray':'6 3'}));
+  T(G,CXX-6,yy+34,L.split.up,{'text-anchor':'end',fill:C.buy,'font-size':11,'font-weight':700,'stroke-width':0});T(G,CXX+6,yy+34,L.split.lo,{fill:C.sell,'font-size':11,'font-weight':700,'stroke-width':0})}
+}
+
+/* ---------------- 1h-Übersicht ---------------- */
+const H1=[
+ {h:'19',o:48380,c:48400,hi:48500,lo:48100,poc:48350,v:'8.4k',dp:'0 %'},
+ {h:'20',o:48400,c:48370,hi:48500,lo:48200,poc:48250,v:'5.1k',dp:'−3 %'},
+ {h:'21',o:48370,c:48270,hi:48500,lo:48200,poc:48350,v:'5.2k',dp:'−14 %'},
+ {h:'22',o:48270,c:48830,hi:49100,lo:48200,poc:48850,v:'16k',dp:'+7 %'},
+ {h:'23',o:48830,c:49610,hi:50010,lo:48800,poc:null,v:'–',dp:'',inc:1},
+ {h:'00',o:49610,c:49960,hi:50200,lo:49600,poc:49750,v:'14k',dp:'+2 %'},
+ {h:'01',o:49960,c:51090,hi:51210,lo:49900,poc:50850,v:'34k',dp:'+16 %'},
+ {h:'02',o:51090,c:50910,hi:51770,lo:50700,poc:51450,v:'31k',dp:'0 %'},
+ {h:'03',o:50910,c:51030,hi:51200,lo:50650,poc:50950,v:'12k',dp:'+8 %'},
+ {h:'04',o:51030,c:51110,hi:51200,lo:50700,poc:50850,v:'6.8k',dp:'+4 %'},
+ {h:'05',o:51110,c:51330,hi:51500,lo:51000,poc:51250,v:'8.9k',dp:'+6 %'},
+ {h:'06',o:51330,c:51350,hi:51500,lo:51100,poc:51250,v:'6.5k',dp:'−2 %'},
+ {h:'07',o:51350,c:50965,hi:51500,lo:50900,poc:51150,v:'7.8k',dp:'−17 %'},
+ {h:'08',o:50965,c:51252,hi:51356,lo:50841,poc:51250,v:'11k',dp:'+4 %'},
+ {h:'09',o:51252,c:50985,hi:51295,lo:50930,poc:51050,v:'6.5k',dp:'−2 %'},
+ {h:'10',o:50985,c:50860,hi:51100,lo:50627,poc:50850,v:'12k',dp:'−3 %'},
+ {h:'11',o:50860,c:50758,hi:51000,lo:50700,poc:50850,v:'2.3k',dp:'−7 %',live:1}
+];
+const X1=44,ST1=352/17,CX1=i=>X1+ST1/2+ST1*i,Y1=p=>16+(52000-p)/4000*268;
+function ov1(sp){
+ const svg=$('#fig');svg.setAttribute('viewBox','0 0 400 358');svg.innerHTML=DEFS;
+ const o=sp.o||[],foc=sp.focus||null,has=k=>o.includes(k),G=el('g',{});svg.append(G);
+ for(let p=48000;p<=52000;p+=500){G.append(el('line',{x1:X1,y1:Y1(p),x2:396,y2:Y1(p),stroke:'#1a2236','stroke-width':1}));T(G,40,Y1(p)+3,nf(p),{'text-anchor':'end',fill:C.mut,'font-size':8.5,'stroke-width':0})}
+ G.append(el('line',{x1:X1+ST1*5,y1:16,x2:X1+ST1*5,y2:286,stroke:'#2c3760','stroke-dasharray':'2 3'}));
+ if(has('band')){G.append(el('rect',{x:X1,y:Y1(51110),width:352,height:Y1(50560)-Y1(51110),fill:C.mut,opacity:.13}));T(G,48,Y1(50560)-4,"graue Zone ≈ 50'560–51'110",{fill:C.mut,'font-size':8.5})}
+ if(has('hiZone')){G.append(el('rect',{x:X1,y:Y1(51740),width:352,height:Y1(51460)-Y1(51740),fill:C.bid,opacity:.16,stroke:C.bid,'stroke-dasharray':'3 3','stroke-width':.8}));T(G,48,Y1(51740)+9,"Widerstand 51'460–51'740",{fill:C.sell,'font-size':8.5})}
+ H1.forEach((c,i)=>{const g=el('g',{opacity:foc&&!foc.includes(i)?.3:1}),cx=CX1(i);G.append(g);
+  const col=c.c>=c.o?C.up:C.dn;
+  g.append(el('line',{x1:cx,y1:Y1(c.hi),x2:cx,y2:Y1(c.lo),stroke:col,'stroke-width':1.4}));
+  g.append(el('rect',{x:cx-5.5,y:Y1(Math.max(c.o,c.c)),width:11,height:Math.max(2,Math.abs(Y1(c.o)-Y1(c.c))),fill:col,opacity:c.inc?.4:.88,stroke:c.inc?C.amb:'none','stroke-dasharray':'3 2'}));
+  if(c.poc!=null)g.append(el('rect',{x:cx-8,y:Y1(c.poc)-1.8,width:16,height:3.6,fill:C.poc,rx:1}));
+  T(g,cx,300,c.h,{'text-anchor':'middle','font-size':9,fill:C.mut,'stroke-width':0});
+  T(g,cx,313,c.v,{'text-anchor':'middle','font-size':8.5,'stroke-width':0,fill:c.inc?C.amb:C.tx});
+  if(c.dp)T(g,cx,326,c.dp.replace(' ',''),{'text-anchor':'middle','font-size':8,'font-weight':700,'stroke-width':0,fill:c.dp.startsWith('+')?C.buy:(c.dp.startsWith('−')?C.sell:C.mut)});
+  if(c.live)T(g,cx,339,'läuft',{'text-anchor':'middle','font-size':8,fill:C.cy,'stroke-width':0});
+ });
+ T(G,6,300,'Std',{fill:C.mut,'font-size':8.5,'stroke-width':0});T(G,6,313,'Vol',{fill:C.mut,'font-size':8.5,'stroke-width':0});T(G,6,326,'Δ %',{fill:C.mut,'font-size':8.5,'stroke-width':0});
+ T(G,CX1(0),339,'30.12.',{'text-anchor':'middle','font-size':8,fill:C.mut,'stroke-width':0});T(G,CX1(5),339,'31.12.',{'text-anchor':'middle','font-size':8,fill:C.mut,'stroke-width':0});
+ T(G,200,353,'Körper ≈ geschätzt · H/L, POC, Vol und Δ abgelesen',{'text-anchor':'middle','font-size':8,fill:C.mut,'stroke-width':0});
+ if(has('hours4')){G.append(el('rect',{x:X1+ST1*6,y:24,width:ST1*4,height:262,fill:C.cy,opacity:.07,stroke:C.cy,'stroke-dasharray':'4 3','stroke-width':1.2}));T(G,X1+ST1*8,19,'= 4h-Kerze 01:00 (Vol 84k, Δ +6.8k)',{'text-anchor':'middle',fill:C.cy,'font-size':9,'font-weight':700})}
+ if(has('gap')){G.append(el('rect',{x:X1+ST1*4,y:Y1(50250),width:ST1,height:334-Y1(50250),fill:C.amb,opacity:.1,stroke:C.amb,'stroke-dasharray':'4 3','stroke-width':1.3}));T(G,CX1(4),Y1(50250)-4,'Lücke',{'text-anchor':'middle',fill:C.amb,'font-size':9.5,'font-weight':700})}
+ if(has('chain1')){const ix=[13,14,15,16];for(let k=0;k<ix.length-1;k++){const a=H1[ix[k]],b=H1[ix[k+1]];AR(G,CX1(ix[k])+7,Y1(a.poc),CX1(ix[k+1])-7,Y1(b.poc),C.poc,'mP',2,'4 3')}}
+ if(has('pocline')){G.append(el('line',{x1:CX1(6)-9,y1:Y1(50850),x2:CX1(9)+9,y2:Y1(50850),stroke:C.poc,'stroke-width':1.4,'stroke-dasharray':'3 3'}));T(G,CX1(7.5),Y1(50850)+19,"POC 50'800–900",{'text-anchor':'middle',fill:C.poc,'font-size':9,'font-weight':700})}
+ if(has('low2')){G.append(el('line',{x1:CX1(7),y1:Y1(50640),x2:CX1(16)+10,y2:Y1(50640),stroke:C.amb,'stroke-width':1.3,'stroke-dasharray':'4 3'}));
+  [[8,50650],[15,50627]].forEach(([i,p])=>G.append(el('circle',{cx:CX1(i),cy:Y1(p),r:5.5,fill:'none',stroke:C.amb,'stroke-width':1.8})));
+  T(G,CX1(11.5),Y1(50640)+13,"Tests ≈ 50'630–50'660",{'text-anchor':'middle',fill:C.amb,'font-size':9,'font-weight':700})}
+ if(has('price')){G.append(el('line',{x1:X1,y1:Y1(CURP),x2:396,y2:Y1(CURP),stroke:C.cy,'stroke-width':1,'stroke-dasharray':'2 3'}));G.append(el('rect',{x:X1+2,y:Y1(CURP)-7,width:58,height:14,fill:C.cy,rx:3}));T(G,X1+31,Y1(CURP)+3,"Kurs 50'758",{'text-anchor':'middle',fill:'#04201d','font-size':8.5,'font-weight':700,'stroke-width':0})}
+}
+
+/* ---------------- Δ pro Stunde ---------------- */
+const HB={
+ 1:{title:'4h-Kerze 01:00 = vier 1h-Kerzen',rows:[
+  {l:'01:00',v:34.2,vt:'34k',vs:'41 %',d:5600,dp:'+16 %',sh:'82 % des Δ'},
+  {l:'02:00',v:31.2,vt:'31k',vs:'37 %',d:119,dp:'0 %',sh:'2 % des Δ'},
+  {l:'03:00',v:12,vt:'12k',vs:'14 %',d:899,dp:'+8 %',sh:'13 % des Δ'},
+  {l:'04:00',v:6.8,vt:'6.8k',vs:'8 %',d:240,dp:'+4 %',sh:'3 % des Δ'}],tot:'Σ Vol 84k · Σ Δ +6.9k (Anzeige +6.8k)'},
+ 2:{title:'1h-Δ in den 4h-Kerzen 05:00 und 09:00',sep:4,rows:[
+  {l:'05:00',v:8.9,vt:'8.9k',d:536,dp:'+6 %'},{l:'06:00',v:6.5,vt:'6.5k',d:-152,dp:'−2 %'},
+  {l:'07:00',v:7.8,vt:'7.8k',d:-1300,dp:'−17 %'},{l:'08:00',v:11,vt:'11k',d:448,dp:'+4 %'},
+  {l:'09:00',v:6.5,vt:'6.5k',d:-140,dp:'−2 %'},{l:'10:00',v:12,vt:'12k',d:-365,dp:'−3 %'},
+  {l:'11:00 (läuft)',v:2.3,vt:'2.3k',d:-170,dp:'−7 %'}],tot:'4h 05:00: Σ Δ ≈ −0.5k · 4h 09:00 bisher: Σ Δ ≈ −0.7k'},
+ 3:{title:'15m-Δ der 4h-Kerze 01:00 (vier Stunden)',compact:1,seps:[4,8,12],rows:[{l:'01:00',v:3.0,vt:'3.0k',d:-76,dp:'−3 %'},{l:'01:15',v:16,vt:'16k',d:3800,dp:'+24 %'},{l:'01:30',v:11,vt:'11k',d:1500,dp:'+14 %'},{l:'01:45',v:4.8,vt:'4.8k',d:314,dp:'+7 %'},{l:'02:00',v:14,vt:'14k',d:1700,dp:'+12 %'},{l:'02:15',v:3.9,vt:'3.9k',d:148,dp:'+4 %'},{l:'02:30',v:8.0,vt:'8.0k',d:-2000,dp:'−25 %'},{l:'02:45',v:5.2,vt:'5.2k',d:281,dp:'+5 %'},{l:'03:00',v:3.6,vt:'3.6k',d:120,dp:'+3 %'},{l:'03:15',v:2.7,vt:'2.7k',d:428,dp:'+16 %'},{l:'03:30',v:2.7,vt:'2.7k',d:274,dp:'+10 %'},{l:'03:45',v:2.5,vt:'2.5k',d:77,dp:'+3 %'},{l:'04:00',v:2.0,vt:'2.0k',d:-353,dp:'−18 %'},{l:'04:15',v:1.5,vt:'1.5k',d:142,dp:'+9 %'},{l:'04:30',v:1.6,vt:'1.6k',d:203,dp:'+13 %'},{l:'04:45',v:1.7,vt:'1.7k',d:247,dp:'+15 %'}],tot:'je Stunde: 01:00 +5.5k · 02:00 +129 · 03:00 +899 · 04:00 +239 (Σ +6.8k)'},
+ 4:{title:'15m-Δ von 06:45 bis 08:45',compact:1,seps:[1],rows:[{l:'06:45',v:2.0,vt:'2.0k',d:251,dp:'+12 %'},{l:'07:00',v:1.5,vt:'1.5k',d:-298,dp:'−19 %'},{l:'07:15',v:2.1,vt:'2.1k',d:-513,dp:'−24 %'},{l:'07:30',v:1.3,vt:'1.3k',d:-65,dp:'−5 %'},{l:'07:45',v:2.8,vt:'2.8k',d:-459,dp:'−16 %'},{l:'08:00',v:3.1,vt:'3.1k',d:-446,dp:'−14 %'},{l:'08:15',v:2.3,vt:'2.3k',d:593,dp:'+26 %'},{l:'08:30',v:2.6,vt:'2.6k',d:299,dp:'+11 %'},{l:'08:45',v:2.6,vt:'2.6k',d:1,dp:'0 %'}],tot:'07:00 bis 08:00: Σ Δ −1.8k · 08:15 und 08:30: Σ Δ +0.9k'},
+ 5:{title:'15m-Δ von 10:00 bis jetzt (15:15 läuft)',compact:1,seps:[4,8,12,16,20],rows:[{l:'10:00',v:1.2,vt:'1.2k',d:8,dp:'+1 %'},{l:'10:15',v:5.3,vt:'5.3k',d:-684,dp:'−13 %'},{l:'10:30',v:4.1,vt:'4.1k',d:435,dp:'+11 %'},{l:'10:45',v:1.1,vt:'1.1k',d:-125,dp:'−12 %'},{l:'11:00',v:1.2,vt:'1.2k',d:115,dp:'+9 %'},{l:'11:15',v:1.3,vt:'1.3k',d:-230,dp:'−17 %'},{l:'11:30',v:2.6,vt:'2.6k',d:498,dp:'+19 %'},{l:'11:45',v:1.1,vt:'1.1k',d:3,dp:'0 %'},{l:'12:00',v:1.8,vt:'1.8k',d:204,dp:'+11 %'},{l:'12:15',v:1.8,vt:'1.8k',d:-183,dp:'−10 %'},{l:'12:30',v:1.4,vt:'1.4k',d:192,dp:'+14 %'},{l:'12:45',v:0.8,vt:'0.8k',d:-78,dp:'−10 %'},{l:'13:00',v:1.1,vt:'1.1k',d:-177,dp:'−16 %'},{l:'13:15',v:1.7,vt:'1.7k',d:-527,dp:'−30 %'},{l:'13:30',v:1.3,vt:'1.3k',d:360,dp:'+27 %'},{l:'13:45',v:0.8,vt:'0.8k',d:9,dp:'+1 %'},{l:'14:00',v:1.4,vt:'1.4k',d:-91,dp:'−6 %'},{l:'14:15',v:0.8,vt:'0.8k',d:31,dp:'+4 %'},{l:'14:30',v:1.4,vt:'1.4k',d:-16,dp:'−1 %'},{l:'14:45',v:0.9,vt:'0.9k',d:159,dp:'+18 %'},{l:'15:00',v:1.4,vt:'1.4k',d:127,dp:'+9 %'},{l:'15:15',v:0.6,vt:'0.6k · läuft',d:-42,dp:'−7 %'}],tot:'Median 15m-Volumen (Jun–Dez): 1.1k BTC'}
+};
+function hb(sp){
+ const S=HB[sp.set||1],R=S.rows,svg=$('#fig'),n=R.length,cp=!!S.compact,rh=cp?23:44,top=cp?50:54,H=top+n*rh+34,hl=sp.hl||[];
+ svg.setAttribute('viewBox','0 0 400 '+H);svg.innerHTML=DEFS;const G=el('g',{});svg.append(G);
+ T(G,6,16,S.title,{'font-size':11.5,'font-weight':700,'stroke-width':0});
+ const X0v=cp?44:50,Wv=cp?50:80,cx=cp?205:282,Wd=cp?72:88;
+ T(G,X0v,40,'Volumen',{fill:C.mut,'font-size':10.5,'stroke-width':0});
+ T(G,cx,40,cp?'Δ pro 15m (BTC)':'Δ pro Stunde (BTC)',{'text-anchor':'middle',fill:C.mut,'font-size':10.5,'stroke-width':0});
+ const mv=Math.max(...R.map(r=>r.v)),md=Math.max(...R.map(r=>Math.abs(r.d)));
+ R.forEach((r,i)=>{const y=top+i*rh;
+  if(i%2===0)G.append(el('rect',{x:0,y,width:400,height:rh,fill:'#fff',opacity:.03}));
+  if(hl.includes(i))G.append(el('rect',{x:0,y,width:400,height:rh,fill:C.amb,opacity:.16}));
+  if(S.sep===i||(S.seps||[]).includes(i))G.append(el('line',{x1:0,y1:y,x2:400,y2:y,stroke:C.amb,'stroke-width':1.4,'stroke-dasharray':'5 3'}));
+  const w=r.v/mv*Wv,dw=Math.abs(r.d)/md*Wd,pos=r.d>=0;
+  if(cp){
+   T(G,6,y+16,r.l,{'font-size':10.5,'font-weight':700,'stroke-width':0});
+   G.append(el('rect',{x:X0v,y:y+6,width:w,height:11,fill:'#4a5a8a',rx:2}));
+   T(G,X0v+w+3,y+16,r.vt,{'font-size':9.5,'stroke-width':3});
+   G.append(el('rect',{x:pos?cx:cx-dw,y:y+6,width:Math.max(dw,1.5),height:11,fill:pos?C.ask:C.bid,rx:2}));
+   T(G,396,y+16,`${sg(r.d)} (${r.dp})`,{'text-anchor':'end','font-size':10,'font-weight':700,fill:pos?C.buy:C.sell,'stroke-width':3});
+   return}
+  T(G,6,y+23,r.l.slice(0,5),{'font-size':11,'font-weight':700,'stroke-width':0});
+  if(r.l.length>5)T(G,6,y+35,'läuft',{'font-size':8.5,fill:C.cy,'stroke-width':0});
+  G.append(el('rect',{x:X0v,y:y+10,width:w,height:14,fill:'#4a5a8a',rx:2}));
+  T(G,X0v+w+4,y+21,r.vt+(r.vs?` (${r.vs})`:''),{'font-size':10.5,'stroke-width':3});
+  G.append(el('rect',{x:pos?cx:cx-dw,y:y+10,width:Math.max(dw,1.5),height:14,fill:pos?C.ask:C.bid,rx:2}));
+  T(G,cx,y+38,`${sg(r.d)} (${r.dp})`+(r.sh?` · ${r.sh}`:''),{'text-anchor':pos?'end':'start','font-size':10.5,'font-weight':700,fill:pos?C.buy:C.sell,'stroke-width':3,x:pos?396:cx+8});
+ });
+ G.append(el('line',{x1:cx,y1:top,x2:cx,y2:top+n*rh,stroke:'#5a6385','stroke-width':1}));
+ T(G,200,top+n*rh+20,S.tot,{'text-anchor':'middle','font-size':10.5,fill:C.mut,'stroke-width':0});
+}
+/* ---------------- Imbalances diagonal ---------------- */
+const IMB={
+ 1:{title:'Käufer-Imbalance: Ask ÷ Bid der Zeile darunter',mode:'buy',sub:'echtes Beispiel: 30.12.26, 07:00 (5m)',
+  rows:[['48770–780',26.8,50.2],['48760–770',22.5,61.6],['48750–760',0,34.3],['48740–750',11,36.8],['48730–740',11.4,28.6],['48720–730',17.8,39]]},
+ 2:{title:'Verkäufer-Imbalance: Bid ÷ Ask der Zeile darüber',mode:'sell',sub:'konstruiertes Zahlenbeispiel (Spiegel)',
+  rows:[['Zeile A',15,10],['Zeile B',36,9],['Zeile C',40,12],['Zeile D',38,11],['Zeile E',14,20]]}
+};
+function imb(sp){
+ const S=IMB[sp.set||1],R=S.rows,n=R.length,buy=S.mode==='buy',rh=46,top=58,H=top+n*rh+44,svg=$('#fig'),show=sp.show!==false;
+ svg.setAttribute('viewBox','0 0 400 '+H);svg.innerHTML=DEFS;const G=el('g',{});svg.append(G);
+ T(G,6,16,S.title,{'font-size':11.5,'font-weight':700,'stroke-width':0});
+ T(G,6,32,S.sub,{fill:C.mut,'font-size':10,'stroke-width':0});
+ const bx=74,aw=84,ax=232,cell=(x,y,v,col)=>{G.append(el('rect',{x,y:y+7,width:aw,height:rh-14,fill:col,opacity:.88,rx:3}));T(G,x+aw/2,y+rh/2+4,String(v),{'text-anchor':'middle','font-size':12,'font-weight':700,'stroke-width':0})};
+ T(G,bx+aw/2,top-8,'Bid (Verkäufer)',{'text-anchor':'middle',fill:C.sell,'font-size':10,'stroke-width':0});
+ T(G,ax+aw/2,top-8,'Ask (Käufer)',{'text-anchor':'middle',fill:C.buy,'font-size':10,'stroke-width':0});
+ const res=[];
+ for(let i=0;i<n;i++){
+  const num=buy?R[i][2]:R[i][1];let den=null;
+  if(buy&&i<n-1)den=R[i+1][1];if(!buy&&i>0)den=R[i-1][2];
+  if(den===null){res.push(null);continue}
+  const ratio=den===0?Infinity:num/den;res.push({ratio,num,den,hit:ratio>=3&&num>=8});
+ }
+ R.forEach((r,i)=>{const y=top+i*rh;
+  if(i%2===0)G.append(el('rect',{x:0,y,width:400,height:rh,fill:'#fff',opacity:.03}));
+  T(G,6,y+rh/2+4,r[0],{'font-size':10.5,'font-weight':700,'stroke-width':0});
+  cell(bx,y,r[1]===0?'0':r[1],C.bid);cell(ax,y,r[2],C.ask);
+ });
+ if(show){
+  let run=0,best=0,bs=-1,cs=-1;
+  res.forEach((q,i)=>{
+   if(!q)return;const y=top+i*rh,hit=q.hit,col=hit?(buy?C.buy:C.sell):C.mut;
+   const mk=hit?(buy?'mG':'mR'):'mW';
+   let x1,y1,x2,y2;
+   if(buy){x1=ax-2;y1=y+rh/2;x2=bx+aw+3;y2=y+rh+rh/2}
+   else{x1=bx+aw+2;y1=y+rh/2;x2=ax-3;y2=y-rh/2}
+   G.append(el('line',{x1,y1,x2,y2,stroke:col,'stroke-width':hit?2.4:1.3,'stroke-dasharray':hit?'':'4 3','marker-end':`url(#${mk})`,opacity:hit?1:.8}));
+   const lab=q.ratio===Infinity?'∞':q.ratio.toFixed(1)+'×';
+   T(G,(bx+aw+ax)/2,(y1+y2)/2-4,lab,{'text-anchor':'middle','font-size':11,'font-weight':700,fill:col,'stroke-width':3});
+   const num=buy?'Ask':'Bid';
+   T(G,330,(buy?y:y)+rh/2-3,hit?'✓ stark':'zu klein',{'font-size':10,'font-weight':700,fill:hit?col:C.mut,'stroke-width':0});
+   T(G,330,y+rh/2+10,`${q.num} ÷ ${q.den}`,{'font-size':9.5,fill:C.mut,'stroke-width':0});
+   if(hit){G.append(el('rect',{x:buy?ax-2:bx-2,y:y+5,width:aw+4,height:rh-10,fill:'none',stroke:col,'stroke-width':2,rx:4}));
+    if(cs<0)cs=i;run++;if(run>best){best=run;bs=cs}}else{run=0;cs=-1}
+  });
+  if(best>=1){const y0=top+bs*rh;G.append(el('rect',{x:2,y:y0+2,width:396,height:best*rh-4,fill:'none',stroke:C.poc,'stroke-width':1.6,'stroke-dasharray':'6 3',rx:5}));
+   T(G,200,top+n*rh+18,best>=3?`${best} Zeilen in Folge = gestapelte Imbalance (Stacked)`:`${best} Zeile(n) in Folge, noch nicht gestapelt`,{'text-anchor':'middle','font-size':11,'font-weight':700,fill:C.poc,'stroke-width':0})}
+ }else T(G,200,top+n*rh+18,'Rechne: welche Zahl geteilt durch welche?',{'text-anchor':'middle','font-size':11,fill:C.mut,'stroke-width':0});
+ T(G,200,top+n*rh+36,'Regel: Faktor ≥ 3 und Zähler gross genug (hier ≥ 8 BTC)',{'text-anchor':'middle','font-size':10,fill:C.mut,'stroke-width':0});
+}
+function fig(sp){const box=$('#figbox');if(!sp){box.style.display='none';return}box.style.display='';({lad:lad,ov1:ov1,hb:hb,imb:imb}[sp.t]||ov)(sp)}
+
+/* ---------------- Karten ---------------- */
+const CARDS=[
+ {nm:'Was du siehst',single:1,f:{t:'ov',o:['price']},a:`<p><b>BTCUSDT Perp (Binance)</b>: Teil 1 = <b>4h</b> (29.12. 21:00 bis 31.12. 09:00), Teil 2 = <b>1h</b> hineingezoomt (bis 31.12. ≈11:28, deine Chartzeit).</p><p>Jede Zeile = <b>100 $</b>, Zahlen in <b>k = 1000 BTC</b>. Links <span class="b">Bid</span> (Verkäufer), rechts <span class="a">Ask</span> (Käufer), gelber Rahmen / Strich = <span class="p">POC</span>.</p><p>Alle Werte sind aus deinen Screenshots <b>abgelesen</b> (±), Kerzenkörper in den Übersichten <b>≈ geschätzt</b>. Jede Karte stellt erst eine <span class="p">Frage</span>, dann folgt die <span class="a">Antwort</span>.</p>`},
+ {nm:'Andere Massstäbe auf 4h',q:`Kerze 01:00 (31.12.): Vol 84k und Δ +8 %. Ist das viel oder wenig?`,a:`<p>Auf 4h ist das <b>viel</b>. Alle 4h-Kerzen von Juni bis Dezember (1260 Stück):</p><p>• Volumen: Median ≈ 22k, 84k liegt über <b>95 %</b>.<br>• |Δ %|: Median ≈ <b>4 %</b>, nur 10 % aller Kerzen haben mehr als ±10 %. +8 % liegt über 80 % der positiven Kerzen.<br>• Δ +6.8k BTC ist grösser als 99 %.</p><p>Zum Vergleich 1h: Median ≈ 7 %, P75 12 %, P90 18 %. <b>Lehre:</b> Die ±10–20 %-Schwellen aus dem 5m-Chart passen hier nicht. Schwellen skalieren mit der Zeiteinheit. Nexus zeigt diese Einordnung jetzt live in der CVD-Footprint-Kachel.</p>`,fq:{t:'ov',focus:[7],o:['statsRow']}},
+ {nm:'Das grosse Bild',q:`Wo steht der Preis im grossen Bild?`,a:`<p>Seit 17:00 (30.12.) von ≈48'370 auf ≈51'250 (<b>+6 %</b>), Hoch ≈51'800.</p><p>Die lila Linie ist die <b>steigende 4h-Unterstützung</b> (3 Berührungen). Das Tief von 05:00 (30.12.) lag bei ≈47'650 an der «15 zone» und drehte dort.</p><p>Oben liegt «Hoch / Widerstand» 51'460–51'740 (deine 15m-Zone, «aktuell Verkäufer»). Der Kurs (50'758, Stand ≈11:28) steht dazwischen.</p>`,fq:{t:'ov'},fa:{t:'ov',o:['trend','zone15','hiZone','price']}},
+ {nm:'Datenqualität: «unvollst.»',q:`Zwei Kerzen (05:00 und 21:00 am 30.12.) tragen «unvollst.». Darfst du ihr Delta verwenden?`,a:`<p><b>Nein.</b> Es fehlen Trades. In der 21:00-Kerze fehlen fünf Zeilen mitten im Körper (49'100–49'600), und Vol, Δ und POC sind nicht verlässlich.</p><p>Brauchbar bleiben nur <b>Form und Richtung</b> (Open, Close, Hoch, Tief).</p><p><b>Lehre:</b> Erst die Datenqualität prüfen, dann das Delta lesen. Auf 1h findest du die Lücke wieder (Karte «1h: Die Lücke in der 4h-Kerze»).</p>`,fq:{t:'ov',focus:[2,6],o:['incBoxes']}},
+ {nm:'Ausgleich und Fehlausbruch',q:`Kerzen 09:00, 13:00 und 17:00 (30.12.): Was sagen Δ und POC?`,a:`<p>Vol 21k / 48k / 30k, Δ <b>0 % / +1 % / −7 %</b>, POC 48'600–700 / 48'800–900 / 48'200–300: ein <b>Ausgleich</b> in der Spanne ≈48'500–49'000.</p><p>17:00 ist rot (≈−580 $, Δ −2.2k): Verkäufer aggressiv, Tief ≈48'200 <b>unter der Spanne</b>. Der Folgeverkauf blieb aus, die nächste Kerze drehte mit +3.3 %: ein <b>Fehlausbruch nach unten</b> (erst im Nachhinein bestätigt).</p>`,fq:{t:'ov',focus:[3,4,5]},fa:{t:'ov',focus:[3,4,5,6],o:['rangeLow']}},
+ {nm:'Der Impuls (21:00, 30.12.)',q:`21:00 (30.12.) steigt von ≈48'370 auf ≈49'950. Welches Delta hatte die Kerze?`,a:`<p><b>Nicht bewertbar</b> (unvollst.). Der Körper ist ≈1'580 $ gross (+3.3 %, grösser als 99 % der grünen 4h-Kerzen).</p><p>In den vorhandenen Zeilen steht Ask ≈18.1k gegen Bid ≈17.2k (Δ ≈ +0.9k bei ≈35k sichtbarem Volumen), das ist nur ein Ausschnitt.</p><p><b>Lehre:</b> Bei lückenhaften Daten zählt die Struktur: Der Preis verlässt die Spanne nach oben.</p>`,fq:{t:'ov',focus:[5,6],o:['impulse']},fa:{t:'lad',k:'c7',hl:['poc']}},
+ {nm:'Diagonal rechnen: Käufer',q:`Wie findest du eine Käufer-Imbalance? Rechne die Zeilen 48730 bis 48780 der 07:00-Kerze (30.12.).`,a:`<p><b>Käufer: Ask der Zeile ÷ Bid der Zeile darunter</b> (Pfeil von rechts nach links unten). Ask = aggressive Käufer.</p><p>• 48760–770: Ask 61.6 ÷ Bid 0 darunter = <b>∞</b> ✓<br>• 48750–760: Ask 34.3 ÷ Bid 11 = <b>3.1×</b> ✓<br>• 48740–750: Ask 36.8 ÷ Bid 11.4 = <b>3.2×</b> ✓<br>• 48770–780: Ask 50.2 ÷ Bid 22.5 = 2.2× (zu klein), 48730–740: 28.6 ÷ 17.8 = 1.6× (zu klein)</p><p><b>Drei Zeilen in Folge</b> (48740–770) = <b>gestapelte Imbalance</b>. Der Preis ist hier mehrere Stufen lang ohne echte Gegenwehr nach oben gelaufen. Das gilt als stark und markiert oft Unterstützung.</p><p>Mindestgrösse: ein Zähler von 0.5 BTC gegen 0 wäre auch «unendlich», aber Rauschen. Hier verlange ich ≥ 8 BTC (5m).</p>`,fq:{t:'imb',set:1,show:false},fa:{t:'imb',set:1}},
+ {nm:'Diagonal rechnen: Verkäufer',q:`Und spiegelbildlich: Wie findest du eine Verkäufer-Imbalance?`,a:`<p><b>Verkäufer: Bid der Zeile ÷ Ask der Zeile darüber</b> (Pfeil von links nach rechts oben). Bid = aggressive Verkäufer.</p><p>• B: Bid 36 ÷ Ask 10 darüber = <b>3.6×</b> ✓<br>• C: Bid 40 ÷ Ask 9 = <b>4.4×</b> ✓<br>• D: Bid 38 ÷ Ask 12 = <b>3.2×</b> ✓<br>• E: Bid 14 ÷ Ask 11 = 1.3× (zu klein)</p><p>B, C und D sind drei in Folge: <b>gestapelte Verkäufer-Imbalance</b>, Abwärtsdruck ohne Gegenwehr, oft Widerstand beim späteren Rücklauf.</p><p><b>Merke:</b> Die beiden Richtungen sind Spiegelbilder. Käufer rechnen nach <b>unten</b>, Verkäufer nach <b>oben</b>, immer über <b>Kreuz</b> (Ask gegen Bid), nie in derselben Zeile. Die Zahlen in dieser Karte sind konstruiert. Eine Lesehilfe, <b>keine Anlageberatung</b>.</p>`,fq:{t:'imb',set:2,show:false},fa:{t:'imb',set:2}},
+ {nm:'Die Ausbruchskerze (01:00)',q:`01:00 (31.12.): Wo liegt der POC (Körper oder Docht), und wer dominiert dort?`,a:`<p>Körper <b>49'960 → 51'110</b> (+2.3 %, grösser als 96 % der grünen Kerzen), Hoch ≈51'800.</p><p>POC <b>50'800–900</b> (Bid 7.1k | Ask 9.0k, Ask 1.27×) im <b>oberen Körper</b>. Schluss 51'110 rund 250 $ darüber.</p><p>Δ +6.8k (+8 %) passt zur Richtung: <b>keine Divergenz</b>. Käufer dominieren im POC leicht, aber 1.27× ist <b>kein</b> Absorptionssignal.</p>`,fq:{t:'lad',k:'c8',hl:[]},fa:{t:'lad',k:'c8',hl:['body','poc','pocnote','close','open']}},
+ {nm:'Wo sitzt das Delta?',q:`Ist das Plus der 01:00-Kerze auf eine Zeile konzentriert oder verteilt?`,a:`<p><b>Verteilt:</b> In 14 von 18 Zeilen ist Ask ≥ Bid. Die grössten Beiträge: POC +1.9k, 51'000 +1.1k, 50'500 +0.9k (nur Ask), 50'400 und 50'200 je +0.7k.</p><p>Das ist ein <b>Qualitätsmerkmal</b>. Aber etwa +1.6k (23 %) steckt im oberen Docht über 51'100.</p>`,fq:{t:'lad',k:'c8',mode:'delta',hl:[]},fa:{t:'lad',k:'c8',mode:'delta',hl:['poc','wickd']}},
+ {nm:'Der obere Docht',q:`Das Hoch lag ≈690 $ über dem Schluss. Wer sitzt oben fest?`,a:`<p>Über 51'100 stehen <b>12.3k BTC aggressive Käufe</b> (Bid 10.7k), gewichteter Einstand <b>≈51'420</b>.</p><p>Der Kurs steht bei 50'758 (Stand ≈11:28), also ≈660 $ (−1.3 %) darunter: <b>gefangene Käufer</b>. Das Hoch liegt an der Zone «Hoch / Widerstand» (51'460–51'740).</p><p>Vorbehalt: Käufe im Docht können auch <b>Short-Stopps</b> sein. Entstanden ist der Docht fast ganz in der 1h-Kerze 02:00 (siehe 1h-Karten).</p>`,fq:{t:'lad',k:'c8',hl:['wick']},fa:{t:'lad',k:'c8',hl:['wick','trap','cur']}},
+ {nm:'05:00: die Pause',q:`05:00 (31.12.) nach dem Impuls: Was sagt die Kerze?`,a:`<p>Vol 34k (<b>−60 %</b> gegenüber 01:00), Δ −503 (−1 %). POC <b>51'200–300</b> (6.4k | 6.3k): fast exaktes Gleichgewicht, am Schluss (≈51'250).</p><p>Hoch ≈51'470 knapp unter dem Widerstand, Tief ≈50'820 in der POC-Zeile der Ausbruchskerze.</p><p><b>Konsolidierung</b> über dem Ausbruch: kein Verkaufsdruck, aber auch kein neuer Schub.</p>`,fq:{t:'lad',k:'c9',hl:[]},fa:{t:'lad',k:'c9',hl:['poc','close']}},
+ {nm:'09:00 läuft: Rücklauf',q:`09:00 läuft noch (Stand 4h-Screenshot ≈11:08). Was zeigen Zahlen und Form?`,a:`<p>Open 51'252, Tief 50'627, damals 50'867 (−0.75 %). Vol 19k, Δ −553 (−3 %): Rauschen.</p><p>POC <b>50'800–900</b> (2.7k | 2.9k, ausgeglichen), der Kurs stand <b>im POC</b>. Tief-Zeile 50'600–700: Bid 691 | Ask 328 (2.1×). Die Verkäufer waren am Tief aggressiv, doch der Preis kam 240 $ zurück: <b>leichte Absorption</b>.</p><p>Neuer Stand (1h-Screenshot ≈11:28): Kurs 50'758, 4h-Δ aus den 1h-Summen ≈ −675 (−3 %) bei ≈20.8k. Details folgen in den 1h-Karten. Erst der 4h-Close um 13:00 zählt.</p>`,fq:{t:'lad',k:'c10',hl:[]},fa:{t:'lad',k:'c10',hl:['body','poc','cur','low']}},
+ {nm:'1h: Wo steckt das Δ in der Zeit?',q:`Die 4h-Kerze 01:00 (Δ +6.8k) besteht aus vier 1h-Kerzen: 01:00, 02:00, 03:00, 04:00. Wie verteilt sich das Delta auf die vier Stunden?`,a:`<p><b>Fast alles in einer Stunde:</b> 01:00 liefert Δ <b>+5.6k</b> (≈82 % des 4h-Deltas) bei 34k Volumen (≈41 %). 02:00 hat 31k Volumen, aber Δ nur +119 (0 %). 03:00 +899 (+8 %), 04:00 +240 (+4 %).</p><p><b>Lehre:</b> Auf 4h wirkte der Ausbruch breit abgestützt. Auf 1h siehst du: ein einziger Stoss, danach Ausgleich. Die Zahl «+6.8k» sagt nicht, <b>wann</b> sie entstand.</p><p>Probe: 34 + 31 + 12 + 6.8 = 83.8k (Anzeige 84k), Δ 5.6k + 0.12k + 0.9k + 0.24k = 6.9k (Anzeige 6.8k).</p>`,fq:{t:'ov1',o:['hours4'],focus:[6,7,8,9]},fa:{t:'hb',set:1}},
+ {nm:'1h: Die Lücke in der 4h-Kerze',q:`Die 4h-Kerze 21:00 (30.12.) war «unvollst.». Welche 1h-Kerze fehlt dahinter?`,a:`<p><b>23:00.</b> In dieser Stunde steht nur eine einzige Zelle (0.3 BTC), obwohl der Körper hier am grössten war: ≈48'830 → 49'610 (+780 $).</p><p>Die anderen drei Stunden sind da: 21:00 Δ −725 (−14 %), 22:00 <b>+1.2k (+7 %)</b>, 00:00 +222 (+2 %). 22:00 und 00:00 kannst du also lesen, nur 23:00 nicht.</p><p>Die 22:00-Kerze (rechts): Σ Ask 8.7k gegen Σ Bid 7.5k, POC 48'800–900 (1.8k | 1.7k), Schluss ≈48'830 <b>in der POC-Zeile</b>. Das ist Akzeptanz, kein Absorptions-Signal.</p><p><b>Lehre:</b> Eine Lücke in 4h lässt sich auf 1h lokalisieren. Δ-Schlüsse gelten trotzdem nur für die vorhandenen Stunden.</p>`,fq:{t:'ov1',o:['gap'],focus:[2,3,4,5]},fa:{t:'lad',k:'h22',hl:['body','poc','close','open']}},
+ {nm:'1h 01:00: der eigentliche Impuls',q:`Lies die 1h-Kerze 01:00: POC, Verteilung des Deltas, Imbalances.`,a:`<p>Vol 34k, Δ <b>+5.6k (+16 %)</b>. Körper 49'960 → 51'090 (≈+1'130 $ in einer Stunde).</p><p><b>Einordnung:</b> +16 % liegt etwa beim 85. Perzentil aller 1h-Kerzen (Median 7 %, P75 12 %, P90 18 %): deutlich, aber nicht extrem.</p><p>POC <b>50'800–900</b> (3.1k | 4.4k, Ask 1.4×) im oberen Körper, Schluss ≈190 $ über der Oberkante der POC-Zeile.</p><p><b>Verteilung:</b> In 10 von 13 Zeilen ist Ask grösser, in 3 gleich. Nirgends überwiegt das Bid: Kein Verkäufer hält dagegen.</p><p><b>Imbalances</b> (diagonal, Faktor 3): nur zwei einzelne bei 50'400–500 (3.9×) und 50'600–700 (3.4×), keine gestapelte. Die Stärke liegt hier in der <b>Gleichmässigkeit</b>, nicht in Imbalances.</p>`,fq:{t:'lad',k:'h01',hl:[]},fa:{t:'lad',k:'h01',hl:['body','poc','pocnote','close','open','tag:imb']}},
+ {nm:'1h 02:00: hier entstand der Docht',q:`02:00: Volumen 31k, aber Δ nur +119. Wo liegt der POC, und was heisst das?`,a:`<p>Das Hoch (≈51'770) entstand in dieser Stunde. POC <b>51'400–500</b> (3.6k | 3.3k) liegt im <b>oberen Docht</b>, der Schluss (≈50'910, Körper geschätzt) etwa 540 $ darunter.</p><p>Das Delta zerfällt in zwei Hälften: <span class="g">oben</span> (ab 51'400) Δ +1.1k, <span class="r">unten</span> Δ −1.0k. Käufer waren oben aggressiv, Verkäufer beim Rückfall: in Summe ≈ 0 bei 31k Volumen.</p><p><b>Lesart:</b> Käufer am Hoch aufgesogen, <b>gefangen</b>. Rund 11k der ≈12.3k BTC Käufe über 51'100 stammen aus dieser einen Stunde. Die Zone 51'460–51'740 ist dein Widerstand.</p><p>Vorbehalt: Käufe können auch Short-Stopps sein, und der Schluss ist geschätzt.</p>`,fq:{t:'lad',k:'h02',hl:[]},fa:{t:'lad',k:'h02',hl:['wick','body','poc','pocnote','split','close']}},
+ {nm:'1h 03:00 und 04:00: Rücklauf zum POC',q:`Nach dem Docht: Was machen 03:00 und 04:00 mit dem POC 50'800–900 der Ausbruchskerze?`,a:`<p><b>03:00</b> fällt bis ≈50'650. Die unterste Zeile (50'600–700) hat nur Bid 138 und <b>kein Ask</b>: dünne Zone, kaum Handel. Trotzdem Δ <b>+899 (+8 %)</b> und Schluss ≈51'030: Der Rücklauf wurde gekauft.</p><p><b>04:00:</b> POC <b>50'800–900</b> (1.5k | 1.5k), genau die Zeile des Impulses, Δ +240 (+4 %), Schluss 51'110.</p><p><b>Lesart:</b> Der Markt holt sich den Schwerpunkt des Impulses, testet ihn und lässt ihn stehen: <b>Retest bestanden</b>. Das Tief von 03:00 (≈50'650) merken wir uns.</p>`,fq:{t:'ov1',o:[],focus:[6,8,9]},fa:{t:'ov1',o:['pocline'],focus:[6,8,9]}},
+ {nm:'1h 05:00 bis 08:00: Verkaufswelle und Antwort',q:`05:00 und 06:00 laufen seitwärts. Was passiert um 07:00, und was folgt um 08:00?`,a:`<p><b>05:00 / 06:00</b> (Δ +536 / −152): Ausgleich bei 51'100–51'500, direkt unter deiner Widerstandszone.</p><p><b>07:00:</b> Vol 7.8k, Δ <b>−1.3k (−17 %)</b> (≈ 88. Perzentil der 1h-Kerzen), Preis ≈−385 $. In allen 6 Zeilen ist Bid ≥ Ask, POC 51'100–200 (1.5k | 1.1k, Bid 1.4×), Schluss ≈50'965 <b>unter dem POC</b>. Das ist die erste klar bärische Stunde.</p><p><b>08:00:</b> Δ +448 (+4 %), Tief 50'841, Schluss 51'252: Die Verkäufer wurden innerhalb einer Stunde <b>zurückgedreht</b>. Auf 4h blieb davon nur eine ausgeglichene 05:00-Kerze (Δ −1 %).</p><p><b>Lehre:</b> 4h glättet. Wer auf 4h nur −1 % sieht, übersieht eine −17 %-Stunde.</p>`,fq:{t:'lad',k:'h07',hl:[]},fa:{t:'lad',k:'h07',hl:['body','poc','pocnote','close','open','tag:imb']}},
+ {nm:'1h 09:00 bis 11:00: der POC fällt',q:`Seit 08:00 sind die drei Stunden rot. Wohin wandert der POC?`,a:`<p>Δ pro Stunde: <b>−140 / −365 / −170</b>, zusammen ≈ −675 (−3 %) bei ≈20.8k. Keine Stunde ist extrem, aber alle drei zeigen in dieselbe Richtung.</p><p><b>POC:</b> 08:00 51'200–300 → 09:00 51'000–100 → 10:00 50'800–900 → 11:00 50'800–900. Er sinkt, und der Kurs ist dabei in deine graue Zone (≈50'560–51'110) hineingelaufen.</p><p><b>Lesart:</b> Ein POC, der gegen die Aufwärtsrichtung wandert, ist die <b>frühe Warnung</b>: Der Markt akzeptiert tiefere Preise. Bestätigt ist nichts, nach deiner Regel zählt der Close.</p>`,fq:{t:'hb',set:2},fa:{t:'ov1',o:['band','chain1','price'],focus:[13,14,15,16]}},
+ {nm:'1h: Doppeltest des Tiefs',q:`Das Tief von 10:00 (50'627): Wie liegt es zu früheren Tiefs, und wer war dort aggressiv?`,a:`<p><b>Doppeltest:</b> Das Tief von 03:00 lag bei ≈50'650, das von 10:00 bei 50'627 (sieben Stunden später), an der unteren Kante deiner grauen Zone und knapp unter deiner Linie bei 50'669.</p><p><b>10:00:</b> unterste Zeile 50'600–700: Bid 691 | Ask 328 (2.1×). Verkäufer aggressiv, der Preis kam ≈230 $ zurück (Schluss ≈50'860): <b>leichte Absorption</b>. Bei 03:00 gab es dort fast gar keinen Handel.</p><p><b>Jetzt (≈11:28):</b> Kurs 50'758, nur ≈130 $ über dem Tief. 11:00 ist mit 2.3k noch klein (Δ −7 %).</p><p><b>Was zählt:</b> Hält die Zone ein drittes Mal, bleibt der Retest intakt. Ein 1h-Close unter ≈50'620 wäre der erste Bruch. Das ist eine Beobachtung, keine Prognose.</p>`,fq:{t:'ov1',o:['low2','band']},fa:{t:'lad',k:'h10',hl:['body','poc','pocnote','low','cur']}},
+ {nm:'15m: Massstäbe',q:`Die 15m-Kerze 01:15 hat Δ +24 % und 16k Volumen. Viel oder wenig?`,a:`<p>Alle 15m-Kerzen von Juni bis Dezember (20'160 Stück):</p><p>• |Δ %|: Median <b>12 %</b>, P75 21 %, P90 30 %, P95 36 %, P99 47 %.<br>• Volumen: Median <b>1.1k BTC</b>.</p><p><b>+24 %</b> liegt beim <b>82. Perzentil</b>: deutlich, aber nicht extrem. Das Volumen von 16k ist dagegen das <b>≈15-Fache</b> des Medians.</p><p><b>Lehre:</b> Bei kleinen Kerzen schwankt Δ % stark (±10–20 % sind normal). Das <b>Volumen</b> sagt hier mehr als die Prozentzahl.</p>`,fq:{t:'hb',set:3},fa:{t:'hb',set:3,hl:[1]}},
+ {nm:'15m 01:15: der eigentliche Stoss',q:`Die 1h-Kerze 01:00 hatte Δ +5.6k. Welche 15m-Kerze steckt dahinter?`,a:`<p><b>01:15</b> (Vol 16k, Δ <b>+3.8k</b>, +24 %) trägt allein <b>69 %</b> des 1h-Deltas und <b>56 %</b> des 4h-Deltas (+6.8k). Mit 01:30 (+1.5k, +14 %) sind es <b>78 %</b> des 4h-Deltas in 30 Minuten.</p><p>Davor: 00:45 war eine <b>grüne</b> Kerze mit Δ <b>−452 (−12 %)</b>, 01:00 hatte Δ −76. Verkäufer waren aggressiv, der Preis fiel nicht: <b>kleine Absorption</b> als Vorspiel.</p><p>Die 4h-Zahl «+6.8k» ist also eine Halbstunde, nicht ein Aufbau über vier Stunden. Die Probe stimmt: 01:00 bis 01:45 ergeben 34.8k Vol und +5.5k Δ (Anzeige 1h: 34k, +5.6k).</p>`,fq:{t:'hb',set:3},fa:{t:'hb',set:3,hl:[1,2]}},
+ {nm:'15m 02:30: die Rückweisung',q:`Die 1h-Kerze 02:00 hatte 31k Volumen, aber Δ ≈ 0. Was steckt dahinter?`,a:`<p>Zwei <b>gegenläufige</b> 15m-Kerzen heben sich auf: <b>02:00</b> (14k, Δ <b>+1.7k</b>, +12 %) schiebt an den Widerstand (POC ≈51'450, Bid 1.3k | Ask 1.2k), <b>02:30</b> (8.0k, Δ <b>−2.0k</b>, −25 %) fällt in einer Viertelstunde von ≈51'490 auf ≈50'830, rund 660 $.</p><p>Das ist die <b>stärkste Verkaufskerze</b> des ganzen Zeitraums (≈84. Perzentil, Volumen ≈7× Median). POC dort 891 | 627 (Bid 1.4×), Schluss unter dem POC.</p><p><b>Lesart:</b> Die Käufer vom Hoch sind gefangen und werden ausgestossen. Das passt zur 4h-Karte «Der obere Docht». Vorbehalt: Ob es dieselben Käufer sind oder frische Shorts, sieht der Footprint nicht.</p>`,fq:{t:'hb',set:3},fa:{t:'hb',set:3,hl:[4,5,6]}},
+ {nm:'15m 04:00 bis 05:00: der Rücklauf wird gekauft',q:`1h 04:00 hatte nur Δ +240. Was zeigen die vier 15m-Kerzen?`,a:`<p><b>04:00</b> ist rot (2.0k, Δ <b>−353</b>, −18 %) und fällt bis ≈50'760, an die POC-Zeile 50'800–900 der Ausbruchskerze. Danach <b>vier positive</b> Kerzen: +142, +203, +247 und um 05:00 <b>+651 (+23 %)</b>, zusammen ≈ +1.2k.</p><p>Die rote Kerze wurde nicht fortgesetzt: <b>Retest gehalten</b>. Das einzelne rote Δ ist im Stunden-Wert (+240) fast unsichtbar.</p><p>Danach: 05:15 −289 (−13 %), 05:30 −105 (−7 %), die Käuferwelle läuft aus, der Preis bleibt aber über der Zone.</p>`,fq:{t:'hb',set:3},fa:{t:'hb',set:3,hl:[12,13,14,15]}},
+ {nm:'15m 07:00 bis 08:30: Verkaufswelle und Antwort',q:`Die 1h-Kerze 07:00 war −17 %. Wie lief sie, und was kam danach?`,a:`<p><span class="r">Verkäufer</span> in vier von fünf Kerzen: 07:00 −298 (−19 %), <b>07:15 −513 (−24 %)</b>, 07:30 −65, 07:45 −459 (−16 %), <b>08:00 −446 (−14 %, 3.1k, grösstes Volumen der Phase)</b>. Zusammen ≈ <b>−1.8k</b>.</p><p>Das Tief (≈50'840) liegt in der 08:00-Kerze. Direkt danach <span class="g">08:15</span> mit <b>+593 (+26 %)</b> und 08:30 mit +299 (+11 %): zusammen +0.9k, die Hälfte der Verkaufswelle ist wieder zurückgekauft.</p><p><b>Lesart:</b> Verkaufsklimax am Tief, sofort aufgesogen (Absorption). Vorsicht: «Klimax» ist die Lesart <b>im Nachhinein</b>, in der Kerze 08:00 selbst wusste man das nicht. Erst 08:15 hat es bestätigt.</p>`,fq:{t:'hb',set:4},fa:{t:'hb',set:4,hl:[1,2,4,5,6,7]}},
+ {nm:'15m 10:15: Volumenspitze am Tief',q:`Das Tief von 10:00 (50'627): Was zeigt die 15m-Auflösung?`,a:`<p><b>10:15:</b> Vol <b>5.3k</b> (≈5× Median), Δ <b>−684 (−13 %)</b>. Das Δ in Prozent ist unauffällig (≈53. Perzentil), das Volumen nicht: Es wurde viel gehandelt, und Verkäufer waren aggressiv.</p><p><b>10:30:</b> Vol 4.1k, Δ <b>+435 (+11 %)</b>, grün. In den POC-Zeilen überwiegt das Ask (460 | 593 und 375 | 686). Der Preis kam zurück, die Verkäufe wurden <b>aufgesogen</b>.</p><p>10:45 (−125, −12 %) ist wieder klein. Zusammen mit dem 1h-Befund (Bid 2.1× am Tief): <b>leichte bis mittlere Absorption</b>, aber ohne grosse Folgebewegung.</p><p><b>Lehre:</b> Lies bei kleinen Kerzen zuerst das <b>Volumen</b>, dann Δ und erst dann Prozent.</p>`,fq:{t:'hb',set:5},fa:{t:'hb',set:5,hl:[1,2]}},
+ {nm:'15m seit 11:00: Verdichtung',q:`Seit 11:00 ist es ruhig. Was lässt sich aus 15m für die nächsten Stunden lesen?`,a:`<p>Die Preisspanne bleibt eng (etwa 50'850 bis 51'150), das Volumen liegt meist bei <b>0.8 bis 1.8k</b>, also um den Median (1.1k) oder darunter. Δ % schwankt zwischen −30 % und +27 %, aber in BTC sind es nur <b>±0.5k</b>: <b>Prozent täuscht bei kleinem Volumen</b>.</p><p>Auffällig nur <b>13:15</b> (−527, −30 %, ≈P90) mit <b>13:30</b> (+360, +27 %) direkt danach: Verkauf aufgesogen, der Preis blieb über 50'880.</p><p>Seit 14:00 sind es fünf kleine Kerzen mit Σ Δ ≈ +0.2k (14:45 +159, 15:00 +127). Der Kurs steht bei ≈51'004 im oberen Teil der Spanne, 15:15 läuft noch.</p><p><b>Lesart:</b> <b>Verdichtung</b>, noch keine Entscheidung. Die Folgebewegung zeigt erst ein Close ausserhalb der Spanne mit deutlich mehr Volumen. Lernübung, <b>keine Anlageberatung</b>.</p>`,fq:{t:'hb',set:5},fa:{t:'hb',set:5,hl:[13,14,19,20]}},
+ {nm:'Die POC-Treppe und der Retest',q:`Wie wanderten die POCs, und was fällt bei 09:00 auf?`,a:`<p>48'600–700 → 48'800–900 → 48'200–300 (Rückfall) → [49'700–800, unvollst.] → <b>50'800–900</b> (01:00) → 51'200–300 (05:00) → <b>50'800–900</b> (09:00).</p><p>Die Treppe führt nach oben (Trend). Die laufende Kerze liegt in <b>derselben Zeile</b> wie die POC der Ausbruchskerze: ein <b>Retest des Schwerpunkts</b>.</p><p>Hält die Zeile, bleibt die Treppe intakt. Fällt der 4h-Close darunter, kippt sie.</p><p>Auf 1h folgt danach 51'200–300 (08:00) → 51'000–100 (09:00) → 50'800–900 (10:00 und 11:00).</p>`,fq:{t:'ov'},fa:{t:'ov',o:['chain','retest','price']}},
+ {nm:'Orderbuch und Level',q:`Verkaufs- und Kaufwände sowie deine Linien im Chart: Was sagen sie?`,a:`<p>Stand 1h-Screenshot (≈11:28): oben vier Verkaufswände (28.2 + 64.6 + 59.7 + 56.0 = <b>208.5 Mio $</b>, ≈51'650 bis 51'260), unten vier Kaufwände (37.6 + 76.0 + 58.5 + 53.1 = <b>225.2 Mio $</b>, ≈50'510 bis 50'010): leicht mehr Kaufwände (+8 %).</p><p>Alter nur 2.9–7.7 Minuten: Wände lassen sich sofort wegziehen, ein <b>schwacher</b> Hinweis. Vor 20 Minuten (4h-Screenshot) waren es 215 gegen 213 Mio $: Die Zahlen wechseln schnell.</p><p>Deine Linien: 51'740, 50'669, 50'272.6, 49'833.4, 49'299.9 («15m level»).</p>`,fq:{t:'ov',o:['levels']},fa:{t:'ov',o:['levels','walls']}},
+ {nm:'Szenarien nach deiner Close-Regel',q:`Was würde bullisch, was bärisch bestätigen?`,a:`<p><span class="g">Bullisch:</span> Das Tief ≈50'630–50'660 hält ein drittes Mal (1h-Close darüber mit positivem Δ), dann 4h-Close über 50'800–51'100, später über 51'470, stärker über 51'740 (Widerstand plus Verkaufswände).</p><p><span class="r">Bärisch:</span> 1h-Close unter ≈50'620 (Bruch des Doppeltests), danach 4h-Close unter ≈50'560 mit Bid-Überhang. Nächste Level: 50'272 und 49'833.</p><p><b>Dazwischen</b> liegt eine Spanne (≈50'560–51'470): nur mit Bestätigung handeln, nicht mittendrin. Der Kurs (50'758) steht aktuell im unteren Drittel. Lernübung, <b>keine Anlageberatung</b>.</p>`,fq:{t:'ov',o:['price','band','hiZone']},fa:{t:'ov',o:['price','band','hiZone','scen']}},
+ {nm:'Merksätze',single:1,f:{t:'ov',o:['price','chain']},a:`<p>1. Zuerst die <b>Datenqualität</b> prüfen («unvollst.») und die Lücke auf der kleineren Ebene suchen.<br>2. <b>Schwellen skalieren</b> mit der Zeiteinheit (4h-Δ ±8 % ist viel).<br>3. <b>Verteilung</b> des Deltas prüfen: im Preis (Zeilen) <b>und</b> in der Zeit (welche Stunde).<br>4. Docht mit Ask-Überhang, Schluss weit darunter = <b>gefangene Käufer</b> (Vorbehalt Short-Stopps).<br>5. Viel Volumen mit Δ ≈ 0 am Hoch = aufgesogen.<br>6. Ein POC, der gegen die Richtung sinkt, ist die frühe Warnung. Beim Retest entscheidet der <b>Close</b>.<br>7. Footprint ist die <b>Lupe am Level</b>, nie ein Signal allein. Keine Anlageberatung.</p><br>9. Auf <b>15m</b> zuerst das Volumen lesen, dann Δ in BTC, dann Prozent. Ein Stunden-Δ nahe 0 kann zwei gegenläufige 15m-Kerzen verbergen.`},
+ {nm:'Selbsttest 1',st:1,q:`Der Chart zeigt bei zwei Kerzen «unvollst.». Was heisst das, und was machst du damit?`,a:`Es fehlen Trades, in den Zeilen entstehen Lücken (bei 21:00 fünf Zeilen). Vol, Δ und POC sind unzuverlässig. Nur Form und Struktur nutzen, keine Δ-Schlüsse.`},
+ {nm:'Selbsttest 2',st:1,q:`Δ +8 % auf 4h: viel oder wenig?`,a:`Eher viel: Median |Δ %| ≈ 4 %, +8 % liegt über 80 % der positiven 4h-Kerzen. Die 5m-Schwellen (±10–20 %) passen auf 4h nicht.`},
+ {nm:'Selbsttest 3',st:1,q:`Grüne Ausbruchskerze: POC im oberen Körper, Schluss 250 $ darüber, Ask 1.3× Bid. Lesart?`,a:`Akzeptanz höher: Der meiste Handel fand weit über dem Start statt, Käufer dominieren leicht. Gesund, aber 1.3× ist kein Absorptionssignal.`},
+ {nm:'Selbsttest 4',st:1,q:`Langer oberer Docht mit mehr Ask als Bid, Schluss weit darunter: Lesart?`,a:`Käufer sind oben gefangen (hier ≈12k BTC, Einstand ≈51'420). Die Zone wird zum Widerstand. Vorbehalt: Käufe im Docht können Short-Stopps sein.`},
+ {nm:'Selbsttest 5',st:1,q:`Delta breit verteilt oder in einer Zeile konzentriert: was ist stärker?`,a:`Breit verteilt (hier 14 von 18 Zeilen mit Ask ≥ Bid). Nur an der Spitze oder in einer Zeile ist schwach, weil dort die Käufer oft stecken bleiben.`},
+ {nm:'Selbsttest 6',st:1,q:`Die laufende Kerze hat den POC in derselben Zeile wie die Ausbruchskerze. Bedeutung?`,a:`Retest des Schwerpunkts. Hält die Zeile (Close darüber, positives Δ), bleibt die Treppe intakt. Fällt der Close darunter, kippt die Struktur.`},
+ {nm:'Selbsttest 7',st:1,q:`Orderbuch-Wände von 2–8 Minuten Alter: wie viel Gewicht?`,a:`Wenig. Sie lassen sich sofort wegziehen. Ausgeglichene Summen (215 gegen 213 Mio $) sagen nichts über die Richtung.`},
+ {nm:'Selbsttest 8',st:1,q:`Wann ist «Verkäufer dominieren im POC, Preis läuft weiter» echt?`,a:`Wenn Bid ≥ 1.5× Ask, der Schluss weit vom POC liegt, es an einem Level passiert, viel Volumen im POC steckt und die Folgekerze den POC hält.`},
+ {nm:'Selbsttest 9',st:1,q:`Die 4h-Kerze zeigt Δ +6.8k. Was prüfst du zusätzlich auf 1h?`,a:`Wann das Δ entstand. Hier waren es 82 % in einer einzigen Stunde (01:00), danach Δ ≈ 0 bei 31k Volumen (02:00).`},
+ {nm:'Selbsttest 10',st:1,q:`Volumen 31k, Δ ≈ 0, POC im oberen Docht, Schluss 500 $ darunter. Lesart?`,a:`Käufer am Hoch aufgesogen und gefangen (hier ≈11k BTC Ask über 51'100). Die Zone wird zum Widerstand. Vorbehalt: Short-Stopps und geschätzter Schluss.`},
+ {nm:'Selbsttest 11',st:1,q:`Der POC sinkt Stunde für Stunde, der Kurs liegt noch in der Zone. Bedeutung?`,a:`Frühe Warnung: Der Markt akzeptiert tiefere Preise. Bestätigt ist nichts, es entscheidet der Close an der Zone (hier Doppeltest ≈50'630–50'660).`},
+ {nm:'Selbsttest 12',st:1,q:`15m-Kerze: Δ +24 %, Volumen 15× Median. Wie ordnest du das ein?`,a:`Δ % ist mit ≈P82 nur deutlich, nicht extrem (15m: Median 12 %). Das Volumen ist das Aussergewöhnliche. Bei kleinen Zeiteinheiten zuerst Volumen, dann Δ in BTC, dann Prozent.`},
+ {nm:'Selbsttest 13',st:1,q:`1h-Kerze: Volumen 31k, Δ ≈ 0, POC im oberen Docht. Was prüfst du auf 15m?`,a:`Ob zwei gegenläufige Kerzen dahinterstehen (hier 02:00 +1.7k, 02:30 −2.0k). Ein Δ von 0 heisst nicht «ruhig», sondern kann Kauf und Verkauf in zwei Wellen sein.`},
+ {nm:'Selbsttest 14',st:1,q:`Δ −13 % bei 5-fachem Median-Volumen am Tief, die nächste Kerze ist grün mit Ask-Überhang im POC. Lesart?`,a:`Verkäufe aufgesogen (Absorption), Kandidat für einen gehaltenen Test. Erst die Folgekerzen und der Close bestätigen. Als Einzelsignal hat es in meinen Tests keinen stabilen Vorteil gezeigt.`},
+ {nm:'Selbsttest 15',st:1,q:`Ask 36.8 in einer Zeile, Bid 11.4 in der Zeile darunter. Imbalance, und in welche Richtung rechnest du?`,a:`36.8 ÷ 11.4 = 3.2× ⇒ Käufer-Imbalance. Ask (rechts) gegen Bid der Zeile darunter, also von rechts nach links unten. Stark wird es erst mit drei solchen Zeilen in Folge (gestapelt).`},
+];
+const TICKS=[];const STF=CARDS.findIndex(c=>c.st),STN=CARDS.filter(c=>c.st).length;
+CARDS.forEach((c,ci)=>{
+ if(c.single)TICKS.push({ci,ph:'',f:c.f,h:c.a,t:c.nm});
+ else if(c.st){TICKS.push({ci,ph:'Selbsttest',q:c.q,f:null,h:'',t:c.nm,st:'q'});TICKS.push({ci,ph:'Antwort',q:c.q,f:null,h:c.a,t:c.nm,st:'a'})}
+ else{TICKS.push({ci,ph:'Frage',q:c.q,f:c.fq,h:'',t:c.nm});TICKS.push({ci,ph:'Antwort',q:c.q,f:c.fa||c.fq,h:c.a,t:c.nm})}
+});
+const FIRST=[];TICKS.forEach((t,i)=>{if(FIRST[t.ci]===undefined)FIRST[t.ci]=i});
+$('#jump').innerHTML=CARDS.map((c,i)=>`<option value="${i}">${c.st?'':(i+1)+'. '}${c.nm}</option>`).join('');
+
+/* ---------------- Engine ---------------- */
+let i=0,auto=false,spd=1,timer=null;const FAC=[1.8,1,.55];
+function strip(h){const d=document.createElement('div');d.innerHTML=h;return d.textContent.length}
+function render(){
+ const t=TICKS[i],c=CARDS[t.ci];fig(t.f);
+ const tag=t.ph==='Frage'||t.ph==='Selbsttest'?'q':(t.ph==='Antwort'?'a':'s');
+ const lab=t.ph==='Selbsttest'?'SELBSTTEST':(t.ph?t.ph.toUpperCase():'EINSTIEG');
+ let h=`<span class="tag ${tag}">${lab}</span><h2>${t.t}</h2>`;
+ if(t.ph==='Frage'||t.ph==='Selbsttest')h+=`<p>${t.q}</p><div class="hint">Überlege zuerst selbst, dann «Weiter».</div>`;
+ else if(t.ph==='Antwort')h+=`<div class="qline">${t.q}</div>${t.h}`;
+ else h+=t.h;
+ $('#txt').innerHTML=h;
+ $('#badge').textContent=c.st?`Selbsttest ${t.ci-STF+1}/${STN}`:`Karte ${t.ci+1}/${CARDS.length-STN}`;
+ $('#pb').style.width=((i+1)/TICKS.length*100)+'%';$('#jump').value=t.ci;
+ $('#bPrev').disabled=i===0;$('#bNext').disabled=i===TICKS.length-1;
+ if(!auto)window.scrollTo({top:0,behavior:'smooth'});
+ schedule();
+}
+function delay(){const t=TICKS[i];const n=strip((t.q||'')+(t.h||''));return(2200+n*38)*FAC[spd]}
+function schedule(){clearTimeout(timer);const tm=$('#tm');tm.style.transition='none';tm.style.width='0';
+ if(!auto||i>=TICKS.length-1){if(auto&&i>=TICKS.length-1){setAuto(false)}return}
+ const d=delay();requestAnimationFrame(()=>requestAnimationFrame(()=>{tm.style.transition=`width ${d}ms linear`;tm.style.width='100%'}));
+ timer=setTimeout(()=>{if(auto)go(1)},d)}
+function go(d){const n=Math.max(0,Math.min(TICKS.length-1,i+d));if(n!==i){i=n;render()}}
+function setAuto(v){auto=v;$('#bAuto').textContent=auto?'⏸ Pause':'▶ Auto';$('#bAuto').classList.toggle('pri',!auto);$('#bAuto').classList.toggle('on',auto);if(!auto){clearTimeout(timer);const tm=$('#tm');tm.style.transition='none';tm.style.width='0'}else{if(i>=TICKS.length-1)i=0;render()}}
+$('#bNext').onclick=()=>go(1);$('#bPrev').onclick=()=>go(-1);$('#bAuto').onclick=()=>setAuto(!auto);
+$('#figbox').onclick=()=>go(1);$('#txt').onclick=()=>go(1);
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{spd=+b.dataset.s;document.querySelectorAll('[data-s]').forEach(x=>x.classList.toggle('on',x===b));schedule()});
+$('#jump').onchange=e=>{i=FIRST[+e.target.value];render()};
+document.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();go(1)}else if(e.key==='ArrowLeft'){go(-1)}else if(e.key==='p'||e.key==='P'){setAuto(!auto)}});
+render();
+</script></body></html>

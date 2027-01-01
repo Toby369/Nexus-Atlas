@@ -5,6 +5,7 @@ import OrderbookSimulator from "@/components/lernen/grundlagen/OrderbookSimulato
 import FundingCalculator from "@/components/lernen/grundlagen/FundingCalculator";
 import ScenarioReader from "@/components/lernen/grundlagen/ScenarioReader";
 import FootprintTrainer from "@/components/lernen/grundlagen/FootprintTrainer";
+import FootprintLernkarten from "@/components/lernen/grundlagen/FootprintLernkarten";
 import ZoneTrainer from "@/components/lernen/grundlagen/ZoneTrainer";
 import SpotPerpReader from "@/components/lernen/grundlagen/SpotPerpReader";
 import PositionSizeCalculator from "@/components/lernen/grundlagen/PositionSizeCalculator";
@@ -261,6 +262,7 @@ export default function GrundlagenPanel({
           ]}
         />
         <FootprintTrainer />
+        <FootprintLernkarten />
         <Steps
           items={[
             { title: "Nur am Ort lesen:", body: "Keylevel, VWAP, letzte Hochs und Tiefs. Mitten in der Range sagt ein Footprint wenig." },
@@ -270,7 +272,8 @@ export default function GrundlagenPanel({
           ]}
         />
         <LiveHint>
-          „CVD-Footprint“ unter Wissen → Mein System zeigt das Delta pro Stunde, das Spot-Volumenprofil im Marktkontext
+          „CVD-Footprint“ unter Wissen → Mein System zeigt das Delta pro Stunde und stuft es als Perzentil gegen alle Kerzen
+          derselben Zeiteinheit ein (1h und 4h, mit der Stunde, die das Delta einer 4h-Kerze trug), das Spot-Volumenprofil im Marktkontext
           das Volumen pro Preis. Einen echten Footprint mit Bid × Ask pro Stufe gibt es in TradingView (Premium),
           Exocharts oder ATAS.
         </LiveHint>
