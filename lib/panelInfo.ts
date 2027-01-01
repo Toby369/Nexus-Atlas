@@ -259,6 +259,8 @@ Delta-Stärke (15m, 1h, 4h): Δ in % des Volumens (Δ % = (Taker-Kauf − Taker-
 
 Bei 15m ist das Volumen (Vol 5× = Vielfaches des Median-Volumens von ≈1.1k BTC) aussagekräftiger als die Prozentzahl.
 
+Footprint (15m): Markierungen aus den Einzeltrades der letzten Viertelstunden (Binance Perp). Bid = aggressive Verkäufer, Ask = aggressive Käufer. Imbalance = Ask der Zeile ÷ Bid der Zeile darunter (Käufer) bzw. Bid ÷ Ask der Zeile darüber (Verkäufer) mindestens 3× und mindestens 8 BTC. Drei Zeilen in Folge = gestapelt. POC im Docht = der meiste Handel fand ausserhalb des Kerzenkörpers statt. Angezeigt werden nur auffällige Kerzen; Nachrichtenspitzen mit sehr vielen Trades werden nicht ausgewertet. Wird von einer eigenen Funktion gesammelt (collect-footprint, alle 15 Min), Aufbewahrung 35 Tage. Reine Markierung, kein Signal.
+
 Grundlage der Verteilung: Binance Perp BTCUSDT, 01.06.–27.12.2026 (20160 15m-, 5040 1h- und 1260 4h-Kerzen, fest hinterlegt in lib/deltaStrength.ts, keine Abfrage zur Laufzeit). Beschreibt nur, wie selten ein Wert ist. Ein Rückblick-Test (Teil 1/2, 7 Monate Kerzen und 56 Tage Einzeltrades) fand für Delta-Signale keinen stabilen Vorteil: Lesehilfe am Level, kein Handelssignal.`;
 
 // Momentum-Divergenz-Warnhinweis (Prototyp, siehe lib/momentumDivergence.ts)

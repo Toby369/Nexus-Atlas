@@ -10,6 +10,7 @@ import type {
 } from "@/lib/tradingIndicatorsContext";
 import PanelInfo from "@/components/PanelInfo";
 import { cvdFootprintInfo, gussSignalInfo, vwapVectorInfo } from "@/lib/panelInfo";
+import { footprintNotes, type FootprintNote, type FootprintQuarterView } from "@/lib/footprintView";
 import { DELTA_LEVEL_LABEL, type DeltaReading, type DeltaStrengthLevel } from "@/lib/deltaStrength";
 
 // UI-Karten fuer Tobys eigene Trading-Indikatoren (GUSS/VWAP-Vector/CVD --
@@ -279,6 +280,44 @@ function DeltaStrengthBlock({ strength }: { strength: CvdDeltaStrength }) {
   );
 }
 
+const NOTE_CLASS: Record<FootprintNote["tone"], string> = {
+  up: "text-up",
+  down: "text-down",
+  warn: "text-accent",
+  muted: "text-text-faint",
+};
+
+function FootprintBlock({ quarters }: { quarters: FootprintQuarterView[] }) {
+  const shown = quarters.filter((q) => q.truncated || footprintNotes(q).length > 0);
+  return (
+    <div className="pt-2 border-t border-border space-y-1.5">
+      <p className="text-[11px] uppercase tracking-[0.12em] text-text-faint">Footprint (15m, aus Einzeltrades)</p>
+      {shown.length === 0 ? (
+        <p className="text-xs text-text-muted">In den letzten {quarters.length} Viertelstunden nichts Auffälliges (keine gestapelten Imbalances, kein POC im Docht).</p>
+      ) : (
+        shown.map((q) => (
+          <div key={q.openTime} className="text-xs">
+            <span className="text-text-faint tabular">{chartTime(q.openTime, false)}</span>
+            {q.deltaPct !== null && !q.truncated ? (
+              <span className={`tabular ml-2 ${q.deltaPct >= 0 ? "text-up" : "text-down"}`}>{formatDeltaPct(q.deltaPct)}</span>
+            ) : null}
+            <ul className="mt-0.5 space-y-0.5">
+              {footprintNotes(q).map((n) => (
+                <li key={n.text} className={NOTE_CLASS[n.tone]}>
+                  {n.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+      <p className="text-[11px] text-text-faint leading-relaxed">
+        Nur Markierungen, kein Signal: gestapelt = drei Zeilen in Folge mit Faktor 3 (diagonal). Ob Käufer oder Verkäufer wirklich aufgesogen wurden, zeigt erst die Folgekerze.
+      </p>
+    </div>
+  );
+}
+
 export function CvdFootprintCard({ data }: { data: CvdFootprintData }) {
   return (
     <div className="rounded-lg border border-border bg-surface-raised p-3 space-y-2">
@@ -321,6 +360,7 @@ export function CvdFootprintCard({ data }: { data: CvdFootprintData }) {
       )}
 
       {data.strength && <DeltaStrengthBlock strength={data.strength} />}
+      {data.footprint && <FootprintBlock quarters={data.footprint} />}
     </div>
   );
 }

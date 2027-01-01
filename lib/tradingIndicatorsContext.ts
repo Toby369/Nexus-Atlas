@@ -11,6 +11,7 @@ import {
 } from "./deltaStrength";
 import { detectFractalSwings, emaSeries, findPivots, type FractalSwingResult } from "./swingDetection";
 import { isTrendingRegime } from "./marketRegime";
+import { FOOTPRINT_SELECT, mapFootprintRow, type FootprintQuarterView } from "./footprintView";
 import type { MarketRegime } from "./types";
 
 // Datenschicht fuer Tobys eigene TradingView-Indikatoren (GUSS/VWAP-Vector/
@@ -465,6 +466,8 @@ export interface CvdFootprintData {
   divergence: CvdDivergence | null;
   /** Einordnung des Deltas gegen die Verteilung aller Kerzen dieser Zeiteinheit (siehe lib/deltaStrength.ts). */
   strength: CvdDeltaStrength | null;
+  /** Footprint-Zusammenfassung der letzten 15m-Kerzen (Tabelle footprint_15m), null solange nichts gesammelt ist. */
+  footprint: FootprintQuarterView[] | null;
   dataAsOf: string | null;
 }
 
@@ -602,12 +605,36 @@ export function detectCvdDivergence(
   return best;
 }
 
+const FOOTPRINT_RECENT_QUARTERS = 8;
+
+/** Letzte 15m-Footprint-Zusammenfassungen (aelteste zuerst) oder null, wenn keine da sind. Eine Abfrage pro Seitenaufruf. */
+async function fetchFootprintQuarters(): Promise<FootprintQuarterView[] | null> {
+  const { data, error } = await supabase
+    .from("footprint_15m")
+    .select(FOOTPRINT_SELECT)
+    .eq("symbol", "BTCUSDT")
+    .order("open_time", { ascending: false })
+    .limit(FOOTPRINT_RECENT_QUARTERS);
+  if (error) {
+    // Tabelle noch nicht angelegt (Migration offen): stiller Rueckfall statt Fehler im Log bei jedem Aufruf.
+    if (error.code !== "42P01" && error.code !== "PGRST205") {
+      console.error("tradingIndicatorsContext: Fehler beim Laden von footprint_15m:", error);
+    }
+    return null;
+  }
+  const rows = (data ?? [])
+    .map((r) => mapFootprintRow(r as unknown as Record<string, unknown>))
+    .filter((r): r is FootprintQuarterView => r !== null)
+    .reverse();
+  return rows.length > 0 ? rows : null;
+}
+
 async function computeCvdFootprint(base: TradingIndicatorsBaseData): Promise<CvdFootprintData> {
   const candles1h = base.candles.slice(-CVD_HIGHER_TF_LOOKBACK);
   const lastCandle = candles1h[candles1h.length - 1] ?? null;
 
   if (candles1h.length < CVD_DIVERGENCE_LOOKBACK * 2 + 1) {
-    return { higherTf: "1h", latestDelta: null, latestCumulative: null, trend: null, divergence: null, strength: null, dataAsOf: lastCandle?.openTime ?? null };
+    return { higherTf: "1h", latestDelta: null, latestCumulative: null, trend: null, divergence: null, strength: null, footprint: null, dataAsOf: lastCandle?.openTime ?? null };
   }
 
   // Bis zu ~3000 Minuten-Kerzen -- mehr als der 1000-Zeilen-Deckel von
@@ -653,6 +680,7 @@ async function computeCvdFootprint(base: TradingIndicatorsBaseData): Promise<Cvd
     trend: classifyCvdTrend(delta, cumulative, CVD_TREND_LOOKBACK),
     divergence: detectCvdDivergence(candles1h, cumulative, CVD_DIVERGENCE_LOOKBACK),
     strength: buildCvdDeltaStrength(candles1h, flow, Date.now(), rows),
+    footprint: await fetchFootprintQuarters(),
     dataAsOf: lastCandle?.openTime ?? null,
   };
 }
